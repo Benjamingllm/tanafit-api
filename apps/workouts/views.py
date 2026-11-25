@@ -11,7 +11,7 @@ from .serializers import WorkoutSerializer
 
 @api_view(["GET"])
 def workouts_get(request):
-    workouts = Workout.objects.filter(user_id=request.user, activate=True)
+    workouts = Workout.objects.filter(user=request.user, activate=True)
     serializer = WorkoutSerializer(workouts, many=True)
     return Response(serializer.data)
 
@@ -20,13 +20,13 @@ def workouts_get(request):
 def workouts_add(request):
     serializer = WorkoutSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    serializer.save(user_id=request.user)
+    serializer.save(user=request.user)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 @api_view(["PATCH"])
 def workouts_update(request, pk):
-    workout = get_object_or_404(Workout, pk=pk, user_id=request.user)
+    workout = get_object_or_404(Workout, pk=pk, user=request.user)
     serializer = WorkoutSerializer(workout, request.data, partial=True)
     serializer.is_valid(raise_exception=True)
     serializer.save()
@@ -37,9 +37,7 @@ def workouts_update(request, pk):
 def workout_delete(request, pk):
     deactivate_workout(request, pk)
     # on récupère les workout du user
-    inactive_workouts = Workout.objects.filter(user_id=request.user, activate=False).order_by(
-        "-date"
-    )
+    inactive_workouts = Workout.objects.filter(user=request.user, activate=False).order_by("-date")
     inactive_workouts = inactive_workouts[MAX_INACTIVE_WORKOUTS:]
     for workout in inactive_workouts:
         workout.delete()
@@ -47,6 +45,6 @@ def workout_delete(request, pk):
 
 
 def deactivate_workout(request, pk):
-    workout = get_object_or_404(Workout, pk=pk, user_id=request.user)
+    workout = get_object_or_404(Workout, pk=pk, user=request.user)
     workout.activate = False
     workout.save()

@@ -92,7 +92,7 @@ def test_delete_keeps_only_the_last_inactive_workouts(client, alice):
     for workout in workouts:
         delete_workout(client, alice, workout.pk)
 
-    remaining = Workout.objects.filter(user_id=alice, activate=False)
+    remaining = Workout.objects.filter(user=alice, activate=False)
     assert set(remaining.values_list("pk", flat=True)) == {w.pk for w in workouts[1:]}
     assert not Workout.objects.filter(pk=workouts[0].pk).exists()
 
@@ -106,5 +106,5 @@ def test_delete_does_not_purge_other_user_workouts(client, alice, bob):
 
     delete_workout(client, alice, workout.pk)
 
-    assert Workout.objects.filter(user_id=alice, activate=False).count() == limit
-    assert Workout.objects.filter(user_id=bob, activate=False).count() == limit
+    assert Workout.objects.filter(user=alice, activate=False).count() == limit
+    assert Workout.objects.filter(user=bob, activate=False).count() == limit
