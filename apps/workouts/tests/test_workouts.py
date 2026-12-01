@@ -35,13 +35,13 @@ def create_workout(user, name="Push"):
 
 @pytest.mark.django_db
 def test_workouts_requires_token(client):
-    response = client.get(reverse("workouts_get"))
+    response = client.get(reverse("workout-list"))
 
     assert response.status_code == 401
 
 
 def test_workouts_returns_empty_list_without_workouts(client, alice):
-    response = client.get(reverse("workouts_get"), headers=auth(alice))
+    response = client.get(reverse("workout-list"), headers=auth(alice))
 
     assert response.status_code == 200
     assert response.json() == []
@@ -51,7 +51,7 @@ def test_workouts_returns_only_own_workouts(client, alice, bob):
     create_workout(alice, name="Push")
     create_workout(bob, name="Pull")
 
-    response = client.get(reverse("workouts_get"), headers=auth(alice))
+    response = client.get(reverse("workout-list"), headers=auth(alice))
 
     assert response.status_code == 200
     assert [workout["name"] for workout in response.json()] == ["Push"]
@@ -65,7 +65,7 @@ def test_workout_includes_its_sets(client, alice, bench_press):
         reps=8, wheight=60.0, charge_index=2, is_warmup=False, exercise=bench_press, workout=push
     )
 
-    response = client.get(reverse("workouts_get"), headers=auth(alice))
+    response = client.get(reverse("workout-list"), headers=auth(alice))
 
     workouts = {workout["name"]: workout for workout in response.json()}
     assert sorted(s["reps"] for s in workouts["Push"]["sets"]) == [8, 10]
@@ -91,7 +91,7 @@ def test_models_display_their_name(alice, bench_press):
 
 def patch_workout(client, user, workout, data):
     return client.patch(
-        reverse("workouts_update", args=[workout.pk]),
+        reverse("workout-detail", args=[workout.pk]),
         data=data,
         content_type="application/json",
         headers=auth(user),
@@ -128,3 +128,21 @@ def test_update_cannot_change_owner(client, alice, bob):
     assert response.status_code == 200
     workout.refresh_from_db()
     assert workout.user == alice
+
+
+def test_create_workout_belongs_to_connected_user(client, alice, bench_press):
+    data = {
+        "date": "2026-12-01T18:00:00Z",
+        "activate": True,
+        "name": "Push",
+        "sets": [{"reps": 10, "wheight": 40.0, "charge_index": 1, "exercise": bench_press.pk}],
+    }
+
+    response = client.post(
+        reverse("workout-list"), data=data, content_type="application/json", headers=auth(alice)
+    )
+
+    assert response.status_code == 201
+    workout = Workout.objects.get(pk=response.json()["id"])
+    assert workout.user == alice
+    assert workout.sets.count() == 1

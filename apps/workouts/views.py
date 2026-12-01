@@ -1,50 +1,24 @@
-from django.shortcuts import get_object_or_404
-from rest_framework import status
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
+from django.conf import settings
 
-from config.settings import MAX_INACTIVE_WORKOUTS
+from apps.core.viewsets import OwnedModelViewSet
 
 from .models import Workout
 from .serializers import WorkoutSerializer
 
 
-@api_view(["GET"])
-def workouts_get(request):
-    workouts = Workout.objects.filter(user=request.user, activate=True)
-    serializer = WorkoutSerializer(workouts, many=True)
-    return Response(serializer.data)
+class WorkoutViewSet(OwnedModelViewSet):
+    queryset = Workout.objects.all()
+    serializer_class = WorkoutSerializer
+    http_method_names = ["get", "post", "patch", "delete"]
 
+    def get_queryset(self):
+        return super().get_queryset().filter(activate=True)
 
-@api_view(["POST"])
-def workouts_add(request):
-    serializer = WorkoutSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    serializer.save(user=request.user)
-    return Response(serializer.data, status=status.HTTP_201_CREATED)
-
-
-@api_view(["PATCH"])
-def workouts_update(request, pk):
-    workout = get_object_or_404(Workout, pk=pk, user=request.user)
-    serializer = WorkoutSerializer(workout, request.data, partial=True)
-    serializer.is_valid(raise_exception=True)
-    serializer.save()
-    return Response(serializer.data, status=status.HTTP_200_OK)
-
-
-@api_view(["DELETE"])
-def workout_delete(request, pk):
-    deactivate_workout(request, pk)
-    # on récupère les workout du user
-    inactive_workouts = Workout.objects.filter(user=request.user, activate=False).order_by("-date")
-    inactive_workouts = inactive_workouts[MAX_INACTIVE_WORKOUTS:]
-    for workout in inactive_workouts:
-        workout.delete()
-    return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-def deactivate_workout(request, pk):
-    workout = get_object_or_404(Workout, pk=pk, user=request.user)
-    workout.activate = False
-    workout.save()
+    def perform_destroy(self, instance):
+        instance.activate = False
+        instance.save()
+        inactive_workouts = Workout.objects.filter(user=self.request.user, activate=False)
+        inactive_workouts = inactive_workouts.order_by("-date")
+        inactive_workouts = inactive_workouts[settings.MAX_INACTIVE_WORKOUTS :]
+        for workout in inactive_workouts:
+            workout.delete()
