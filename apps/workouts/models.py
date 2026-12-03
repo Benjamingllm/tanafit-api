@@ -30,7 +30,7 @@ class Template(models.Model):
 
 class Workout(models.Model):
     date = models.DateTimeField("Date")
-    user_id = models.ForeignKey(User, on_delete=models.CASCADE)
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
     template = models.ForeignKey(Template, null=True, blank=True, on_delete=models.CASCADE)
     activate = models.BooleanField("activated")
     name = models.CharField("name", default="workout")
@@ -52,9 +52,9 @@ class TemplateExercise(models.Model):
 
 class Set(models.Model):
     reps = models.IntegerField("reps")
-    wheight = models.FloatField("wheight")
+    weight = models.FloatField("weight")
     is_warmup = models.BooleanField("is_warmup", default=True)
-    charge_index = models.IntegerField("wharge_index")
+    charge_index = models.IntegerField("charge_index")
     exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE)
     workout = models.ForeignKey(Workout, on_delete=models.CASCADE, related_name="sets")
 

@@ -29,19 +29,19 @@ def auth(user):
 def create_workout(user, name="Push", days_ago=0, activate=True):
     return Workout.objects.create(
         date=timezone.now() - timedelta(days=days_ago),
-        user_id=user,
+        user=user,
         activate=activate,
         name=name,
     )
 
 
 def delete_workout(client, user, workout_pk):
-    return client.delete(reverse("workout_delete", args=[workout_pk]), headers=auth(user))
+    return client.delete(reverse("workout-detail", args=[workout_pk]), headers=auth(user))
 
 
 @pytest.mark.django_db
 def test_delete_requires_token(client):
-    response = client.delete(reverse("workout_delete", args=[1]))
+    response = client.delete(reverse("workout-detail", args=[1]))
 
     assert response.status_code == 401
 
@@ -61,7 +61,7 @@ def test_deleted_workout_is_no_longer_listed(client, alice):
     pull = create_workout(alice, name="Pull")
 
     delete_workout(client, alice, pull.pk)
-    response = client.get(reverse("workouts_get"), headers=auth(alice))
+    response = client.get(reverse("workout-list"), headers=auth(alice))
 
     assert [workout["name"] for workout in response.json()] == ["Push"]
 
@@ -92,7 +92,7 @@ def test_delete_keeps_only_the_last_inactive_workouts(client, alice):
     for workout in workouts:
         delete_workout(client, alice, workout.pk)
 
-    remaining = Workout.objects.filter(user_id=alice, activate=False)
+    remaining = Workout.objects.filter(user=alice, activate=False)
     assert set(remaining.values_list("pk", flat=True)) == {w.pk for w in workouts[1:]}
     assert not Workout.objects.filter(pk=workouts[0].pk).exists()
 
@@ -106,5 +106,13 @@ def test_delete_does_not_purge_other_user_workouts(client, alice, bob):
 
     delete_workout(client, alice, workout.pk)
 
-    assert Workout.objects.filter(user_id=alice, activate=False).count() == limit
-    assert Workout.objects.filter(user_id=bob, activate=False).count() == limit
+    assert Workout.objects.filter(user=alice, activate=False).count() == limit
+    assert Workout.objects.filter(user=bob, activate=False).count() == limit
+
+
+def test_delete_already_deactivated_workout_returns_404(client, alice):
+    workout = create_workout(alice, activate=False)
+
+    response = delete_workout(client, alice, workout.pk)
+
+    assert response.status_code == 404
