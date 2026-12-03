@@ -38,6 +38,7 @@ class WorkoutSerializer(serializers.ModelSerializer):
     class Meta:
         model = Workout
         exclude = ["user"]
+        read_only_fields = ["activate"]
 
     def validate_sets(self, value):
         ids = [attr["id"] for attr in value if "id" in attr.keys()]
