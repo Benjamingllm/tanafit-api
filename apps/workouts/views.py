@@ -12,7 +12,13 @@ class WorkoutViewSet(OwnedModelViewSet):
     http_method_names = ["get", "post", "patch", "delete"]
 
     def get_queryset(self):
-        return super().get_queryset().filter(activate=True)
+        return (
+            super()
+            .get_queryset()
+            .filter(activate=True)
+            .prefetch_related("sets__exercise")
+            .order_by("-date")
+        )
 
     def perform_destroy(self, instance):
         instance.activate = False

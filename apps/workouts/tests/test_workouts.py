@@ -253,3 +253,25 @@ def test_update_refuses_incomplete_new_set(client, alice, bench_press):
     assert response.status_code == 400
     assert sorted(response.json()["sets"]["0"]) == ["charge_index", "exercise", "weight"]
     assert workout.sets.count() == 1
+
+
+def test_create_workout_is_active_without_sending_activate(client, alice):
+    data = {"date": "2026-12-01T18:00:00Z", "name": "Push", "sets": []}
+
+    response = client.post(
+        reverse("workout-list"), data=data, content_type="application/json", headers=auth(alice)
+    )
+
+    assert response.status_code == 201
+    workout = Workout.objects.get(pk=response.json()["id"])
+    assert workout.activate is True
+
+
+def test_update_cannot_deactivate_workout(client, alice):
+    workout = create_workout(alice)
+
+    response = patch_workout(client, alice, workout, {"activate": False})
+
+    assert response.status_code == 200
+    workout.refresh_from_db()
+    assert workout.activate is True
