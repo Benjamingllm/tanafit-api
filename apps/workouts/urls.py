@@ -3,6 +3,6 @@ from rest_framework.routers import SimpleRouter
 from .views import WorkoutViewSet
 
 router = SimpleRouter()
-router.register("", WorkoutViewSet)
+router.register("workouts/", WorkoutViewSet)
 
 urlpatterns = router.urls
