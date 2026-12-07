@@ -1,9 +1,10 @@
 from django.conf import settings
+from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from apps.core.viewsets import OwnedModelViewSet
 
-from .models import Workout
-from .serializers import WorkoutSerializer
+from .models import Exercise, MuscleGroup, Workout
+from .serializers import ExerciseSerializer, MuscleGroupSerializer, WorkoutSerializer
 
 
 class WorkoutViewSet(OwnedModelViewSet):
@@ -28,3 +29,13 @@ class WorkoutViewSet(OwnedModelViewSet):
         inactive_workouts = inactive_workouts[settings.MAX_INACTIVE_WORKOUTS :]
         for workout in inactive_workouts:
             workout.delete()
+
+
+class MuscleGroupViewSet(ReadOnlyModelViewSet):
+    queryset = MuscleGroup.objects.all()
+    serializer_class = MuscleGroupSerializer
+
+
+class ExerciseViewSet(ReadOnlyModelViewSet):
+    queryset = Exercise.objects.all()
+    serializer_class = ExerciseSerializer

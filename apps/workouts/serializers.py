@@ -1,12 +1,18 @@
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import Exercise, Set, Workout
+from .models import Exercise, MuscleGroup, Set, Workout
 
 
 class ExerciseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Exercise
+        fields = "__all__"
+
+
+class MuscleGroupSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MuscleGroup
         fields = "__all__"
 
 
