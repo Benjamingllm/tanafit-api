@@ -61,6 +61,10 @@ class Set(models.Model):
     charge_index = models.IntegerField("charge_index")
     exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE)
     workout = models.ForeignKey(Workout, on_delete=models.CASCADE, related_name="sets")
+    position = models.IntegerField("position", default=0)
+
+    class Meta:
+        ordering = ["position"]
 
     def __str__(self):
         return super().__str__()

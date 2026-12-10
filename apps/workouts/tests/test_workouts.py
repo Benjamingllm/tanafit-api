@@ -33,9 +33,14 @@ def create_workout(user, name="Push"):
     return Workout.objects.create(date=timezone.now(), user=user, activate=True, name=name)
 
 
-def create_set(workout, exercise, reps=10, weight=40.0):
+def create_set(workout, exercise, reps=10, weight=40.0, position=0):
     return Set.objects.create(
-        reps=reps, weight=weight, charge_index=1, exercise=exercise, workout=workout
+        reps=reps,
+        weight=weight,
+        charge_index=1,
+        exercise=exercise,
+        workout=workout,
+        position=position,
     )
 
 
@@ -326,3 +331,50 @@ def test_update_can_remove_template(client, alice):
     assert response.status_code == 200
     workout.refresh_from_db()
     assert workout.template is None
+
+
+def test_workout_detail_lists_sets_by_position(client, alice, bench_press):
+    workout = create_workout(alice)
+    second = create_set(workout, bench_press, reps=8, position=1)
+    first = create_set(workout, bench_press, reps=10, position=0)
+
+    response = client.get(reverse("workout-detail", args=[workout.pk]), headers=auth(alice))
+
+    assert response.status_code == 200
+    sets = [(s["id"], s["position"]) for s in response.json()["sets"]]
+    assert sets == [(first.pk, 0), (second.pk, 1)]
+
+
+def test_create_workout_saves_sets_in_sent_order(client, alice, bench_press):
+    data = {
+        "name": "Push",
+        "date": "2026-12-04T18:30:00Z",
+        "sets": [
+            {"reps": 10, "weight": 40.0, "charge_index": 2, "exercise": bench_press.pk},
+            {"reps": 8, "weight": 60.0, "charge_index": 1, "exercise": bench_press.pk},
+        ],
+    }
+
+    response = client.post(
+        reverse("workout-list"), data=data, content_type="application/json", headers=auth(alice)
+    )
+
+    assert response.status_code == 201
+    workout = Workout.objects.get(pk=response.json()["id"])
+    assert [(s.reps, s.position) for s in workout.sets.all()] == [(10, 0), (8, 1)]
+
+
+def test_update_sets_follow_the_new_order(client, alice, bench_press):
+    workout = create_workout(alice)
+    first = create_set(workout, bench_press, position=0)
+    second = create_set(workout, bench_press, position=1)
+
+    response = client.patch(
+        reverse("workout-detail", args=[workout.pk]),
+        data={"sets": [{"id": second.pk}, {"id": first.pk}]},
+        content_type="application/json",
+        headers=auth(alice),
+    )
+
+    assert response.status_code == 200
+    assert [s.pk for s in workout.sets.all()] == [second.pk, first.pk]

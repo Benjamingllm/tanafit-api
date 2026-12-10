@@ -25,7 +25,7 @@ class SetSerializer(serializers.ModelSerializer):
     class Meta:
         model = Set
         fields = "__all__"
-        read_only_fields = ["workout", "exercise_name"]
+        read_only_fields = ["workout", "exercise_name", "position"]
 
     def validate(self, attrs):
         if "id" not in attrs:
@@ -54,7 +54,7 @@ class WorkoutSerializer(serializers.ModelSerializer):
         sets = data.pop("sets", [])
         with transaction.atomic():
             workout = super().create(data)
-            sync_items(workout.sets, sets)
+            sync_items(workout.sets, with_positions(sets))
         return workout
 
     def update(self, instance, data):
@@ -62,7 +62,7 @@ class WorkoutSerializer(serializers.ModelSerializer):
         with transaction.atomic():
             workout = super().update(instance, data)
             if sets is not None:
-                sync_items(workout.sets, sets)
+                sync_items(workout.sets, with_positions(sets))
         return workout
 
 
