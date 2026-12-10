@@ -74,7 +74,7 @@ def test_templates_returns_only_own_templates(client, alice, bob):
     response = client.get(reverse("template-list"), headers=auth(alice))
 
     assert response.status_code == 200
-    assert [template["name"] for template in response.json()] == ["Haut du corps"]
+    assert [template["name"] for template in response.json()["results"]] == ["Haut du corps"]
 
 
 def test_template_detail_hides_owner(client, alice):

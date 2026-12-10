@@ -51,7 +51,7 @@ uv run python -m pre_commit run --all-files   # pas `pre-commit` : le lanceur .e
 
 - `config/` : `settings.py`, `urls.py`, points d'entrée WSGI et ASGI
 - `Dockerfile` : cible `dev` (utilisée par docker compose) et cible `prod` (par défaut : code copié, statiques collectés, migrations puis gunicorn)
-- `apps/core/` : routes techniques, dont `/api/health/`, `OwnedModelViewSet` dans `viewsets.py`, et les outils des sérialiseurs imbriqués dans `nested.py`
+- `apps/core/` : routes techniques, dont `/api/health/`, `OwnedModelViewSet` dans `viewsets.py`, les outils des sérialiseurs imbriqués dans `nested.py`, et la pagination dans `pagination.py`
 - `apps/users/` : modèle `User` personnalisé, identifié par son e-mail (`AUTH_USER_MODEL = "users.User"`), et routes d'authentification sous `/api/auth/`
 - `apps/workouts/` : catalogue d'exercices, templates, séances et séries ; les ViewSets sont enregistrés sur un `SimpleRouter` dans `urls.py`, inclus sous `/api/`
 - `apps/<app>/tests/` : tests de chaque application, fichiers `test_*.py`
@@ -64,6 +64,7 @@ uv run python -m pre_commit run --all-files   # pas `pre-commit` : le lanceur .e
 - Une nouvelle application va dans `apps/`, avec `name = "apps.<nom>"` dans son `apps.py`, et s'ajoute à `INSTALLED_APPS`.
 - Les routes de l'API sont sous le préfixe `/api/`.
 - Toute route exige un jeton d'accès par défaut (`IsAuthenticated`). Une route publique le déclare explicitement avec `AllowAny`, comme `/api/health/`.
+- Toute liste est paginée et a un tri complet, terminé par `id` pour départager les égalités : sinon un élément peut apparaître sur deux pages ou n'apparaître sur aucune. pytest transforme en erreur l'avertissement `UnorderedObjectListWarning` de Django. Les tests lisent une liste dans `response.json()["results"]`.
 - Un objet qui appartient à un compte (séance, template) : son ViewSet hérite d'`OwnedModelViewSet`, qui filtre sur le compte connecté et lui rattache les objets créés ; son sérialiseur exclut `user`. L'objet d'un autre compte répond `404`.
 - Une clé étrangère vers un objet qui appartient à un compte est vérifiée dans le sérialiseur (`validate_<champ>`, comme `validate_template`) : sinon un compte peut pointer vers l'objet d'un autre.
 - Pas de `PUT` : `http_method_names = ["get", "post", "patch", "delete"]`, les modifications passent par `PATCH`.
@@ -85,7 +86,7 @@ Le détail est dans `docs/git-et-github.md`.
 
 ## État du projet
 
-Comptes, profil, séances, catalogue et templates en place. Reste la pagination, la corbeille et la mise en production.
+Comptes, profil, séances, catalogue et templates en place, listes paginées. Reste la corbeille et la mise en production.
 
 En place, socle technique :
 
@@ -101,6 +102,7 @@ En place, socle technique :
 - CORS pour le front Vue
 - image de production : gunicorn, fichiers statiques servis par whitenoise, logs sur la console
 - réglages HTTPS activés par la variable `HTTPS` : redirection, HSTS d'une heure, cookies sécurisés, confiance dans l'en-tête `X-Forwarded-Proto` du proxy ; `/api/health/` reste accessible en HTTP
+- pagination : `StandardPagination` (`apps/core/pagination.py`), réglée par défaut dans `REST_FRAMEWORK` ; pages de 20 éléments, `?page_size=` jusqu'à 100 ; réponse `{count, next, previous, results}`
 
 En place, application `workouts` :
 
@@ -112,11 +114,10 @@ En place, application `workouts` :
 - catalogue en lecture seule : `/api/muscle-groups/` et `/api/exercises/` (`ReadOnlyModelViewSet`), alimenté depuis l'admin
 - templates : `/api/templates/` et `/api/templates/<id>/` (`TemplateViewSet`) ; une séance ne peut être rattachée qu'à un template de son compte (`validate_template`) ; supprimer un template garde ses séances (`Workout.template` en `SET_NULL`)
 - exercices d'un template imbriqués dans `TemplateSerializer` (champ `exercises`, `TemplateExerciseSerializer`) : mêmes règles que les séries, ordre gardé dans `TemplateExercise.position` ; `set_amount`, `min_rep_amount` et `max_rep_amount` valent au moins 1, et le minimum ne dépasse pas le maximum quand les deux sont envoyés ; lignes chargées par `prefetch_related("exercises__exercise")`
-- tests sur les séances, leur suppression, le catalogue, les templates et le profil : la suite compte 88 tests
+- tests sur les séances, leur suppression, le catalogue, les templates, le profil, la pagination et le tri des listes : la suite compte 100 tests
 
 Pas encore fait :
 
-- pagination, dans une PR à part : `PageNumberPagination` réglée dans `REST_FRAMEWORK` ; les tests qui lisent une liste devront lire `["results"]` ; la liste des templates devra être triée, sinon DRF signale une pagination instable
 - corbeille : aucune route ne liste ni ne restaure les séances supprimées ; à décider
 - hébergement : plateforme ou VPS, certificat HTTPS, variables de production
 - HSTS à passer à 1 an une fois HTTPS validé en production
@@ -254,3 +255,11 @@ Les pull requests fusionnées sur `main`, dans l'ordre.
 
 - `README.md` : routes du catalogue et des templates, exercices d'un template, profil modifiable, ordre des séries.
 - `CLAUDE.md` : état du projet, conventions des sérialiseurs imbriqués, historique des PR #7 à #19. La suite compte 88 tests.
+
+### PR #20 : pagination
+
+- `StandardPagination` dans `apps/core/pagination.py`, réglée par défaut dans `REST_FRAMEWORK` : pages de 20 éléments, `?page_size=` jusqu'à 100. Les listes renvoient `{count, next, previous, results}`.
+- Tri complet de chaque liste : séances par date décroissante puis `id` décroissant, templates, groupes musculaires et exercices par nom puis `id`.
+- pytest transforme en erreur `django.core.paginator.UnorderedObjectListWarning` : une liste paginée sans tri fait échouer les tests.
+- Tests dans `apps/core/tests/test_pagination.py` ; les tests qui lisent une liste lisent `["results"]`. La suite compte 100 tests.
+- Problème rencontré : le filtre d'avertissement visait d'abord `rest_framework.pagination`, que pytest ne peut pas importer avant que Django soit configuré ; l'avertissement vient en fait de `django.core.paginator`.

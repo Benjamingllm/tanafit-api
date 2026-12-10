@@ -23,7 +23,7 @@ class WorkoutViewSet(OwnedModelViewSet):
             .get_queryset()
             .filter(activate=True)
             .prefetch_related("sets__exercise")
-            .order_by("-date")
+            .order_by("-date", "-id")
         )
 
     def perform_destroy(self, instance):
@@ -37,12 +37,12 @@ class WorkoutViewSet(OwnedModelViewSet):
 
 
 class MuscleGroupViewSet(ReadOnlyModelViewSet):
-    queryset = MuscleGroup.objects.all()
+    queryset = MuscleGroup.objects.order_by("name", "id")
     serializer_class = MuscleGroupSerializer
 
 
 class ExerciseViewSet(ReadOnlyModelViewSet):
-    queryset = Exercise.objects.all()
+    queryset = Exercise.objects.order_by("name", "id")
     serializer_class = ExerciseSerializer
 
 
@@ -52,4 +52,4 @@ class TemplateViewSet(OwnedModelViewSet):
     http_method_names = ["get", "post", "patch", "delete"]
 
     def get_queryset(self):
-        return super().get_queryset().prefetch_related("exercises__exercise")
+        return super().get_queryset().prefetch_related("exercises__exercise").order_by("name", "id")

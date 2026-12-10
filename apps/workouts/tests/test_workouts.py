@@ -55,7 +55,7 @@ def test_workouts_returns_empty_list_without_workouts(client, alice):
     response = client.get(reverse("workout-list"), headers=auth(alice))
 
     assert response.status_code == 200
-    assert response.json() == []
+    assert response.json()["results"] == []
 
 
 def test_workouts_returns_only_own_workouts(client, alice, bob):
@@ -65,7 +65,7 @@ def test_workouts_returns_only_own_workouts(client, alice, bob):
     response = client.get(reverse("workout-list"), headers=auth(alice))
 
     assert response.status_code == 200
-    assert [workout["name"] for workout in response.json()] == ["Push"]
+    assert [workout["name"] for workout in response.json()["results"]] == ["Push"]
 
 
 def test_workout_includes_its_sets(client, alice, bench_press):
@@ -78,7 +78,7 @@ def test_workout_includes_its_sets(client, alice, bench_press):
 
     response = client.get(reverse("workout-list"), headers=auth(alice))
 
-    workouts = {workout["name"]: workout for workout in response.json()}
+    workouts = {workout["name"]: workout for workout in response.json()["results"]}
     assert sorted(s["reps"] for s in workouts["Push"]["sets"]) == [8, 10]
     assert {s["exercise_name"] for s in workouts["Push"]["sets"]} == {"Développé couché"}
     assert workouts["Pull"]["sets"] == []

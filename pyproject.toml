@@ -36,4 +36,8 @@ select = ["E", "F", "I", "UP", "B", "DJ"]
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["test_*.py"]
 # whitenoise signale l'absence de staticfiles/ : collectstatic ne tourne que dans l'image de production.
-filterwarnings = ["ignore:No directory at:UserWarning"]
+filterwarnings = [
+    "ignore:No directory at:UserWarning",
+    # Une liste paginée sans tri peut répéter ou sauter des éléments d'une page à l'autre.
+    "error::django.core.paginator.UnorderedObjectListWarning",
+]
