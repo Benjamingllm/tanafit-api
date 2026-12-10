@@ -49,14 +49,15 @@ def test_muscle_groups_returns_all_groups(client, alice, chest, back):
     response = client.get(reverse("musclegroup-list"), headers=auth(alice))
 
     assert response.status_code == 200
-    assert {group["name"] for group in response.json()} == {"Pectoraux", "Dos"}
+    assert {group["name"] for group in response.json()["results"]} == {"Pectoraux", "Dos"}
 
 
 def test_exercises_returns_all_exercises(client, alice, bench_press, pull_up):
     response = client.get(reverse("exercise-list"), headers=auth(alice))
 
     assert response.status_code == 200
-    assert {exercise["name"] for exercise in response.json()} == {"Développé couché", "Tractions"}
+    exercises = response.json()["results"]
+    assert {exercise["name"] for exercise in exercises} == {"Développé couché", "Tractions"}
 
 
 def test_exercise_detail_returns_its_muscle_group(client, alice, bench_press, chest):

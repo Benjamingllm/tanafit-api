@@ -7,9 +7,8 @@ Ce qui est en place :
 - comptes identifiés par leur e-mail : inscription, connexion par JWT, profil modifiable ;
 - séances d'entraînement : création, lecture, modification et suppression, avec leurs séries dans l'ordre ;
 - catalogue des groupes musculaires et des exercices, en lecture seule ;
-- modèles d'entraînement (templates), avec leurs exercices prévus dans l'ordre.
-
-La pagination des listes n'est pas encore en place.
+- modèles d'entraînement (templates), avec leurs exercices prévus dans l'ordre ;
+- listes paginées.
 
 ## Stack
 
@@ -88,6 +87,23 @@ Authorization: Bearer <jeton d'accès>
 
 Sans jeton valide, l'API répond `401`.
 
+### Listes paginées
+
+Toutes les routes qui renvoient une liste la découpent en pages de 20 éléments :
+
+```json
+{
+  "count": 42,
+  "next": "http://localhost:8000/api/workouts/?page=2",
+  "previous": null,
+  "results": [...]
+}
+```
+
+- `count` est le nombre total d'éléments, `results` ceux de la page ; `next` et `previous` donnent l'adresse de la page suivante et de la précédente, ou `null`.
+- `?page=2` demande la deuxième page, `?page_size=50` change la taille des pages, dans la limite de 100.
+- Chaque liste a un ordre fixe, indiqué dans sa description : un élément ne peut pas apparaître sur deux pages ni en sauter une.
+
 ### Santé
 
 | Méthode | Route | Rôle |
@@ -113,7 +129,7 @@ Sans jeton valide, l'API répond `401`.
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| `GET` | `/api/workouts/` | Liste les séances du compte connecté, la plus récente en premier, avec leurs séries. |
+| `GET` | `/api/workouts/` | Liste les séances du compte connecté, la plus récente en premier, avec leurs séries. Paginée. |
 | `POST` | `/api/workouts/` | Crée une séance et ses séries. |
 | `GET` | `/api/workouts/<id>/` | Renvoie une séance. |
 | `PATCH` | `/api/workouts/<id>/` | Modifie une séance et, si `sets` est envoyé, ses séries. |
@@ -153,9 +169,9 @@ La suppression est douce : la séance est désactivée et disparaît des répons
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| `GET` | `/api/muscle-groups/` | Liste les groupes musculaires. |
+| `GET` | `/api/muscle-groups/` | Liste les groupes musculaires par nom. Paginée. |
 | `GET` | `/api/muscle-groups/<id>/` | Renvoie un groupe musculaire. |
-| `GET` | `/api/exercises/` | Liste les exercices, chacun avec l'`id` de son groupe musculaire (`muscle_group`). |
+| `GET` | `/api/exercises/` | Liste les exercices par nom, chacun avec l'`id` de son groupe musculaire (`muscle_group`). Paginée. |
 | `GET` | `/api/exercises/<id>/` | Renvoie un exercice. |
 
 Le catalogue est commun à tous les comptes et en lecture seule : `POST`, `PATCH` et `DELETE` répondent `405`. Il s'alimente depuis l'admin Django.
@@ -166,7 +182,7 @@ Un template est un modèle d'entraînement : la liste des exercices prévus, ave
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| `GET` | `/api/templates/` | Liste les templates du compte connecté, avec leurs exercices. |
+| `GET` | `/api/templates/` | Liste les templates du compte connecté par nom, avec leurs exercices. Paginée. |
 | `POST` | `/api/templates/` | Crée un template et ses exercices. |
 | `GET` | `/api/templates/<id>/` | Renvoie un template. |
 | `PATCH` | `/api/templates/<id>/` | Modifie un template et, si `exercises` est envoyé, ses exercices. |
@@ -286,7 +302,7 @@ Les commandes de ce README tiennent déjà compte de ces deux points.
 tanafit-api/
 ├── .github/workflows/   # intégration continue
 ├── apps/                # les applications Django
-│   ├── core/            # routes techniques (/api/health/), OwnedModelViewSet, outils des sérialiseurs imbriqués
+│   ├── core/            # routes techniques (/api/health/), OwnedModelViewSet, sérialiseurs imbriqués, pagination
 │   ├── users/           # modèle User personnalisé, routes /api/auth/
 │   └── workouts/        # catalogue, templates, séances et séries, routes /api/workouts/, /api/templates/…
 ├── config/              # réglages, routes principales, points d'entrée

@@ -63,7 +63,7 @@ def test_deleted_workout_is_no_longer_listed(client, alice):
     delete_workout(client, alice, pull.pk)
     response = client.get(reverse("workout-list"), headers=auth(alice))
 
-    assert [workout["name"] for workout in response.json()] == ["Push"]
+    assert [workout["name"] for workout in response.json()["results"]] == ["Push"]
 
 
 def test_delete_refuses_other_user_workout(client, alice, bob):
