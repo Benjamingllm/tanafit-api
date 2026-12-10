@@ -4,10 +4,12 @@ Backend de **Tanafit**, une application de suivi de musculation. Cette API servi
 
 Ce qui est en place :
 
-- comptes identifiés par leur e-mail : inscription, connexion par JWT, profil ;
-- séances d'entraînement : création, lecture, modification et suppression, avec leurs séries.
+- comptes identifiés par leur e-mail : inscription, connexion par JWT, profil modifiable ;
+- séances d'entraînement : création, lecture, modification et suppression, avec leurs séries dans l'ordre ;
+- catalogue des groupes musculaires et des exercices, en lecture seule ;
+- modèles d'entraînement (templates), avec leurs exercices prévus dans l'ordre.
 
-Les modèles d'entraînement (templates), le catalogue d'exercices et la pagination n'ont pas encore de routes.
+La pagination des listes n'est pas encore en place.
 
 ## Stack
 
@@ -99,8 +101,10 @@ Sans jeton valide, l'API répond `401`.
 | `POST` | `/api/auth/register/` | Crée un compte à partir de `email` et `password`. Publique. Renvoie le compte créé (`201`), sans jetons. |
 | `POST` | `/api/auth/login/` | Échange `email` et `password` contre un jeton d'accès (`access`) et un jeton de rafraîchissement (`refresh`). Publique. |
 | `POST` | `/api/auth/refresh/` | Échange un `refresh` contre une nouvelle paire de jetons. Publique. |
-| `GET` | `/api/auth/me/` | Renvoie le compte connecté : `id`, `email`, `first_name`, `last_name`. |
+| `GET` | `/api/auth/me/` | Renvoie le compte connecté : `id`, `email`, `first_name`, `last_name`, `indice_charge`. |
+| `PATCH` | `/api/auth/me/` | Modifie `first_name`, `last_name` et `indice_charge`. Renvoie le compte à jour. |
 
+- `indice_charge` vaut `RIR` (répétitions en réserve, par défaut) ou `RPE` (effort perçu) ; toute autre valeur répond `400`. `id` et `email` ne se modifient pas : s'ils sont envoyés, ils sont ignorés.
 - Le jeton d'accès dure 15 minutes, le jeton de rafraîchissement 30 jours. Chaque rafraîchissement renvoie un nouveau `refresh`, que le client doit conserver à la place de l'ancien.
 - L'e-mail ne tient pas compte de la casse : `Alice@Example.com` et `alice@example.com` désignent le même compte.
 - L'inscription refuse un e-mail déjà pris et un mot de passe trop faible selon les règles de Django : moins de 8 caractères, mot de passe courant, ou uniquement des chiffres.
@@ -132,16 +136,62 @@ Exemple de création :
 
 - `template` (l'`id` d'un modèle d'entraînement) est facultatif.
 - Pour chaque série, `exercise`, `reps`, `weight` et `charge_index` sont obligatoires. En lecture, chaque série porte aussi `exercise_name`.
-- Le champ `activate` est en lecture seule.
+- Les séries gardent l'ordre de la liste envoyée : la première reçoit `position` 0, la suivante 1, et ainsi de suite. Elles sont renvoyées dans cet ordre.
+- Les champs `activate` et `position` sont en lecture seule.
 
 Modification des séries avec `PATCH` : la liste `sets` envoyée remplace celle de la séance.
 
 - une série avec un `id` est mise à jour ; cet `id` doit appartenir à la séance ;
 - une série sans `id` est créée ;
 - une série existante absente de la liste est supprimée ;
-- sans clé `sets`, les séries ne sont pas touchées.
+- sans clé `sets`, les séries ne sont pas touchées ;
+- l'ordre de la nouvelle liste devient celui des séries : pour réordonner, il suffit d'envoyer les `id` dans le nouvel ordre.
 
 La suppression est douce : la séance est désactivée et disparaît des réponses, mais reste en base. Seules les trois dernières séances supprimées de chaque compte sont conservées (`MAX_INACTIVE_WORKOUTS` dans `config/settings.py`), les plus anciennes sont effacées pour de bon. Aucune route ne permet encore de les lister ni de les restaurer.
+
+### Catalogue : `/api/muscle-groups/` et `/api/exercises/`
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| `GET` | `/api/muscle-groups/` | Liste les groupes musculaires. |
+| `GET` | `/api/muscle-groups/<id>/` | Renvoie un groupe musculaire. |
+| `GET` | `/api/exercises/` | Liste les exercices, chacun avec l'`id` de son groupe musculaire (`muscle_group`). |
+| `GET` | `/api/exercises/<id>/` | Renvoie un exercice. |
+
+Le catalogue est commun à tous les comptes et en lecture seule : `POST`, `PATCH` et `DELETE` répondent `405`. Il s'alimente depuis l'admin Django.
+
+### Templates : `/api/templates/`
+
+Un template est un modèle d'entraînement : la liste des exercices prévus, avec pour chacun un nombre de séries et une fourchette de répétitions.
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| `GET` | `/api/templates/` | Liste les templates du compte connecté, avec leurs exercices. |
+| `POST` | `/api/templates/` | Crée un template et ses exercices. |
+| `GET` | `/api/templates/<id>/` | Renvoie un template. |
+| `PATCH` | `/api/templates/<id>/` | Modifie un template et, si `exercises` est envoyé, ses exercices. |
+| `DELETE` | `/api/templates/<id>/` | Supprime un template et ses exercices (`204`). Les séances tirées de ce template sont gardées, sans template. |
+
+Comme pour les séances, un compte ne voit que ses templates : celui d'un autre compte répond `404`, et `PUT` n'est pas accepté.
+
+Exemple de création :
+
+```json
+{
+  "name": "Push",
+  "exercises": [
+    {"exercise": 1, "set_amount": 4, "min_rep_amount": 6, "max_rep_amount": 10},
+    {"exercise": 5, "set_amount": 3, "min_rep_amount": 10, "max_rep_amount": 15}
+  ]
+}
+```
+
+- `exercises` est facultatif : un template peut être créé sans exercices.
+- Pour chaque exercice, `exercise`, `set_amount`, `min_rep_amount` et `max_rep_amount` sont obligatoires, valent au moins 1, et `min_rep_amount` ne dépasse pas `max_rep_amount`. En lecture, chaque ligne porte aussi `id`, `exercise_name` et `position`.
+- L'ordre de la liste est gardé dans `position`, en lecture seule, comme pour les séries.
+- Avec `PATCH`, la liste `exercises` remplace celle du template, avec les mêmes règles que `sets` pour une séance : une ligne avec `id` est mise à jour, sans `id` elle est créée, absente elle est supprimée ; sans clé `exercises`, rien ne change.
+
+Une séance peut indiquer le template dont elle est tirée avec son champ `template`, à condition que ce template appartienne au même compte.
 
 ### Modèle de données
 
@@ -152,13 +202,13 @@ L'application `workouts` définit :
 | `MuscleGroup` | groupe musculaire (pectoraux, dos…) |
 | `Exercise` | exercice, rattaché à un groupe musculaire |
 | `Template` | modèle d'entraînement, propre à un compte |
-| `TemplateExercise` | exercice prévu dans un modèle : nombre de séries, fourchette de répétitions |
+| `TemplateExercise` | exercice prévu dans un modèle : nombre de séries, fourchette de répétitions, position |
 | `Workout` | séance d'un compte, à une date, éventuellement tirée d'un modèle |
-| `Set` | série d'une séance : exercice, répétitions, charge, indice de charge, échauffement ou non |
+| `Set` | série d'une séance : exercice, répétitions, charge, indice de charge, échauffement ou non, position |
 
 Chaque compte choisit aussi son indice de charge (`indice_charge` sur `User`) : `RIR` par défaut, ou `RPE`.
 
-Les groupes musculaires et les exercices n'ont pas encore de route : on les crée depuis l'admin Django (<http://localhost:8000/admin/>), avec un superuser.
+L'API ne fait que lire les groupes musculaires et les exercices : on les crée depuis l'admin Django (<http://localhost:8000/admin/>), avec un superuser.
 
 ## Commandes utiles
 
@@ -236,9 +286,9 @@ Les commandes de ce README tiennent déjà compte de ces deux points.
 tanafit-api/
 ├── .github/workflows/   # intégration continue
 ├── apps/                # les applications Django
-│   ├── core/            # routes techniques (/api/health/), OwnedModelViewSet
+│   ├── core/            # routes techniques (/api/health/), OwnedModelViewSet, outils des sérialiseurs imbriqués
 │   ├── users/           # modèle User personnalisé, routes /api/auth/
-│   └── workouts/        # exercices, modèles d'entraînement, séances et séries, routes /api/workouts/
+│   └── workouts/        # catalogue, templates, séances et séries, routes /api/workouts/, /api/templates/…
 ├── config/              # réglages, routes principales, points d'entrée
 ├── docs/                # notes techniques
 ├── Dockerfile
@@ -250,6 +300,8 @@ tanafit-api/
 Les tests de chaque application sont dans son dossier `tests/`.
 
 `apps/core/viewsets.py` fournit `OwnedModelViewSet`, la base des ViewSets dont les objets appartiennent à un compte : il ne renvoie que les objets du compte connecté et rattache à ce compte ceux qu'il crée.
+
+`apps/core/nested.py` regroupe les fonctions des sérialiseurs imbriqués, qui écrivent un parent avec la liste de ses enfants (une séance et ses séries, un template et ses exercices) : vérifier les champs d'un nouvel enfant, vérifier que les `id` envoyés appartiennent au parent, numéroter les positions, et faire correspondre les enfants en base à la liste reçue.
 
 Tous les réglages sensibles sont lus dans les variables d'environnement. Si la variable est absente, `DEBUG` vaut `False` et `HTTPS` vaut `True`, et l'application refuse de démarrer sans `SECRET_KEY` ni `DATABASE_URL`.
 
