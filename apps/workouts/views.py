@@ -1,4 +1,6 @@
 from django.conf import settings
+from rest_framework.decorators import action
+from rest_framework.response import Response
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from apps.core.viewsets import OwnedModelViewSet
@@ -18,10 +20,11 @@ class WorkoutViewSet(OwnedModelViewSet):
     http_method_names = ["get", "post", "patch", "delete"]
 
     def get_queryset(self):
+        in_trash = self.action in ["deleted", "restore"]
         return (
             super()
             .get_queryset()
-            .filter(activate=True)
+            .filter(activate=not in_trash)
             .prefetch_related("sets__exercise")
             .order_by("-date", "-id")
         )
@@ -34,6 +37,17 @@ class WorkoutViewSet(OwnedModelViewSet):
         inactive_workouts = inactive_workouts[settings.MAX_INACTIVE_WORKOUTS :]
         for workout in inactive_workouts:
             workout.delete()
+
+    @action(detail=False, methods=["GET"])
+    def deleted(self, request):
+        return self.list(request)
+
+    @action(detail=True, methods=["POST"])
+    def restore(self, request, pk=None):
+        workout = self.get_object()
+        workout.activate = True
+        workout.save()
+        return Response(self.get_serializer(workout).data)
 
 
 class MuscleGroupViewSet(ReadOnlyModelViewSet):

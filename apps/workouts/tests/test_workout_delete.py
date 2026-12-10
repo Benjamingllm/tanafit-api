@@ -116,3 +116,79 @@ def test_delete_already_deactivated_workout_returns_404(client, alice):
     response = delete_workout(client, alice, workout.pk)
 
     assert response.status_code == 404
+
+
+def list_deleted(client, user):
+    return client.get(reverse("workout-deleted"), headers=auth(user))
+
+
+def restore_workout(client, user, workout_pk):
+    return client.post(reverse("workout-restore", args=[workout_pk]), headers=auth(user))
+
+
+def names(response):
+    return [workout["name"] for workout in response.json()["results"]]
+
+
+@pytest.mark.django_db
+def test_deleted_requires_token(client):
+    response = client.get(reverse("workout-deleted"))
+
+    assert response.status_code == 401
+
+
+def test_deleted_lists_only_own_deleted_workouts(client, alice, bob):
+    create_workout(alice, name="Push")
+    create_workout(alice, name="Pull", activate=False)
+    create_workout(bob, name="Legs", activate=False)
+
+    response = list_deleted(client, alice)
+
+    assert response.status_code == 200
+    assert names(response) == ["Pull"]
+
+
+def test_deleted_lists_most_recent_first(client, alice):
+    create_workout(alice, name="Avant-hier", days_ago=2, activate=False)
+    create_workout(alice, name="Hier", days_ago=1, activate=False)
+
+    response = list_deleted(client, alice)
+
+    assert names(response) == ["Hier", "Avant-hier"]
+
+
+def test_restore_reactivates_own_workout(client, alice):
+    workout = create_workout(alice, name="Push", activate=False)
+
+    response = restore_workout(client, alice, workout.pk)
+
+    assert response.status_code == 200
+    workout.refresh_from_db()
+    assert workout.activate is True
+    listed = client.get(reverse("workout-list"), headers=auth(alice))
+    assert names(listed) == ["Push"]
+
+
+def test_restore_refuses_other_user_workout(client, alice, bob):
+    workout = create_workout(bob, activate=False)
+
+    response = restore_workout(client, alice, workout.pk)
+
+    assert response.status_code == 404
+    workout.refresh_from_db()
+    assert workout.activate is False
+
+
+def test_restore_active_workout_returns_404(client, alice):
+    workout = create_workout(alice)
+
+    response = restore_workout(client, alice, workout.pk)
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_restore_requires_token(client):
+    response = client.post(reverse("workout-restore", args=[1]))
+
+    assert response.status_code == 401
