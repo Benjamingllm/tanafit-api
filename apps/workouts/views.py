@@ -50,3 +50,6 @@ class TemplateViewSet(OwnedModelViewSet):
     queryset = Template.objects.all()
     serializer_class = TemplateSerializer
     http_method_names = ["get", "post", "patch", "delete"]
+
+    def get_queryset(self):
+        return super().get_queryset().prefetch_related("exercises__exercise")

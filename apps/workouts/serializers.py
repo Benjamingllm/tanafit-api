@@ -1,7 +1,9 @@
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import Exercise, MuscleGroup, Set, Template, Workout
+from apps.core.nested import check_item_ids, require_fields, sync_items, with_positions
+
+from .models import Exercise, MuscleGroup, Set, Template, TemplateExercise, Workout
 
 
 class ExerciseSerializer(serializers.ModelSerializer):
@@ -26,15 +28,8 @@ class SetSerializer(serializers.ModelSerializer):
         read_only_fields = ["workout", "exercise_name"]
 
     def validate(self, attrs):
-        if "id" in attrs:
-            return attrs
-        missing = {}
-        required = ["reps", "weight", "charge_index", "exercise"]
-        for attr in required:
-            if attr not in attrs:
-                missing[attr] = "Ce champ est obligatoire"
-        if missing:
-            raise serializers.ValidationError(missing)
+        if "id" not in attrs:
+            require_fields(attrs, ["reps", "weight", "charge_index", "exercise"])
         return attrs
 
 
@@ -47,19 +42,7 @@ class WorkoutSerializer(serializers.ModelSerializer):
         read_only_fields = ["activate"]
 
     def validate_sets(self, value):
-        ids = [attr["id"] for attr in value if "id" in attr.keys()]
-        if not ids:
-            return value
-        if self.instance is None:
-            raise serializers.ValidationError(
-                "une nouvelle séance ne peut pas contenir de séries existantes"
-            )
-        workouts_set_id = self.instance.sets.values_list("id", flat=True)
-        for set_id in ids:
-            if set_id not in workouts_set_id:
-                raise serializers.ValidationError(
-                    f"la série {set_id} n'appartient pas a cette séance "
-                )
+        check_item_ids(value, self.instance, "sets")
         return value
 
     def validate_template(self, value):
@@ -70,32 +53,66 @@ class WorkoutSerializer(serializers.ModelSerializer):
     def create(self, data):
         sets = data.pop("sets", [])
         with transaction.atomic():
-            workout = Workout.objects.create(**data)
-            for set in sets:
-                Set.objects.create(workout=workout, **set)
+            workout = super().create(data)
+            sync_items(workout.sets, sets)
         return workout
 
     def update(self, instance, data):
         sets = data.pop("sets", None)
         with transaction.atomic():
-            instance = super().update(instance, data)
-            if sets is None:
-                return instance
-            sent_ids = [set_data["id"] for set_data in sets if "id" in set_data]
-            instance.sets.exclude(id__in=sent_ids).delete()
-            for set_data in sets:
-                set_id = set_data.pop("id", None)
-                if set_id is None:
-                    Set.objects.create(workout=instance, **set_data)
-                else:
-                    workout_set = instance.sets.get(id=set_id)
-                    for field, value in set_data.items():
-                        setattr(workout_set, field, value)
-                    workout_set.save()
-        return instance
+            workout = super().update(instance, data)
+            if sets is not None:
+                sync_items(workout.sets, sets)
+        return workout
+
+
+class TemplateExerciseSerializer(serializers.ModelSerializer):
+    exercise_name = serializers.CharField(source="exercise.name", read_only=True)
+    id = serializers.IntegerField(required=False)
+
+    class Meta:
+        model = TemplateExercise
+        exclude = ["template"]
+        read_only_fields = ["position"]
+        extra_kwargs = {
+            "set_amount": {"min_value": 1},
+            "min_rep_amount": {"min_value": 1},
+            "max_rep_amount": {"min_value": 1},
+        }
+
+    def validate(self, attrs):
+        if "id" not in attrs:
+            require_fields(attrs, ["exercise", "set_amount", "min_rep_amount", "max_rep_amount"])
+        if "min_rep_amount" in attrs and "max_rep_amount" in attrs:
+            if attrs["min_rep_amount"] > attrs["max_rep_amount"]:
+                raise serializers.ValidationError(
+                    {"min_rep_amount": "ne peut pas dépasser max_rep_amount"}
+                )
+        return attrs
 
 
 class TemplateSerializer(serializers.ModelSerializer):
+    exercises = TemplateExerciseSerializer(many=True, required=False)
+
     class Meta:
         model = Template
         exclude = ["user"]
+
+    def validate_exercises(self, value):
+        check_item_ids(value, self.instance, "exercises")
+        return value
+
+    def create(self, data):
+        exercises = data.pop("exercises", [])
+        with transaction.atomic():
+            template = super().create(data)
+            sync_items(template.exercises, with_positions(exercises))
+        return template
+
+    def update(self, instance, data):
+        exercises = data.pop("exercises", None)
+        with transaction.atomic():
+            template = super().update(instance, data)
+            if exercises is not None:
+                sync_items(template.exercises, with_positions(exercises))
+        return template

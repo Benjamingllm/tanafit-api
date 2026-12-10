@@ -40,11 +40,15 @@ class Workout(models.Model):
 
 
 class TemplateExercise(models.Model):
-    template = models.ForeignKey(Template, on_delete=models.CASCADE)
+    template = models.ForeignKey(Template, on_delete=models.CASCADE, related_name="exercises")
     exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE)
     set_amount = models.IntegerField("set_amount")
     min_rep_amount = models.IntegerField("min_rep_amount")
     max_rep_amount = models.IntegerField("max_rep_amount")
+    position = models.IntegerField("position", default=0)
+
+    class Meta:
+        ordering = ["position"]
 
     def __str__(self):
         return self.exercise.name
