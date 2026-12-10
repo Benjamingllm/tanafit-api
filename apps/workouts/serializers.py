@@ -1,7 +1,7 @@
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import Exercise, MuscleGroup, Set, Workout
+from .models import Exercise, MuscleGroup, Set, Template, Workout
 
 
 class ExerciseSerializer(serializers.ModelSerializer):
@@ -62,6 +62,11 @@ class WorkoutSerializer(serializers.ModelSerializer):
                 )
         return value
 
+    def validate_template(self, value):
+        if value is not None and value.user_id != self.context["request"].user.id:
+            raise serializers.ValidationError("ce modèle n'appartient pas à ce compte")
+        return value
+
     def create(self, data):
         sets = data.pop("sets", [])
         with transaction.atomic():
@@ -88,3 +93,9 @@ class WorkoutSerializer(serializers.ModelSerializer):
                         setattr(workout_set, field, value)
                     workout_set.save()
         return instance
+
+
+class TemplateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Template
+        exclude = ["user"]

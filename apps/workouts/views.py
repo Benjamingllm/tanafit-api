@@ -3,8 +3,13 @@ from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from apps.core.viewsets import OwnedModelViewSet
 
-from .models import Exercise, MuscleGroup, Workout
-from .serializers import ExerciseSerializer, MuscleGroupSerializer, WorkoutSerializer
+from .models import Exercise, MuscleGroup, Template, Workout
+from .serializers import (
+    ExerciseSerializer,
+    MuscleGroupSerializer,
+    TemplateSerializer,
+    WorkoutSerializer,
+)
 
 
 class WorkoutViewSet(OwnedModelViewSet):
@@ -39,3 +44,9 @@ class MuscleGroupViewSet(ReadOnlyModelViewSet):
 class ExerciseViewSet(ReadOnlyModelViewSet):
     queryset = Exercise.objects.all()
     serializer_class = ExerciseSerializer
+
+
+class TemplateViewSet(OwnedModelViewSet):
+    queryset = Template.objects.all()
+    serializer_class = TemplateSerializer
+    http_method_names = ["get", "post", "patch", "delete"]
