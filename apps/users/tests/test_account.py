@@ -1,9 +1,19 @@
 import pytest
+from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.users.models import User
 
 EMAIL = "alice@example.com"
 PASSWORD = "motdepasse-test-1"
+
+
+@pytest.fixture
+def alice(db):
+    return User.objects.create_user(email=EMAIL, password=PASSWORD)
+
+
+def auth(user):
+    return {"Authorization": f"Bearer {AccessToken.for_user(user)}"}
 
 
 @pytest.mark.django_db
@@ -66,3 +76,62 @@ def test_me_returns_connected_user(client):
 
     assert response.status_code == 200
     assert response.json()["email"] == EMAIL
+
+
+def test_me_returns_load_index(client, alice):
+    response = client.get("/api/auth/me/", headers=auth(alice))
+
+    assert response.status_code == 200
+    assert response.json()["indice_charge"] == "RIR"
+
+
+def test_me_patch_changes_load_index(client, alice):
+    response = client.patch(
+        "/api/auth/me/",
+        data={"indice_charge": "RPE"},
+        content_type="application/json",
+        headers=auth(alice),
+    )
+
+    assert response.status_code == 200
+    alice.refresh_from_db()
+    assert alice.indice_charge == "RPE"
+
+
+def test_me_patch_changes_names(client, alice):
+    response = client.patch(
+        "/api/auth/me/",
+        data={"first_name": "Alice", "last_name": "Martin"},
+        content_type="application/json",
+        headers=auth(alice),
+    )
+
+    assert response.status_code == 200
+    alice.refresh_from_db()
+    assert (alice.first_name, alice.last_name) == ("Alice", "Martin")
+
+
+def test_me_patch_refuses_unknown_load_index(client, alice):
+    response = client.patch(
+        "/api/auth/me/",
+        data={"indice_charge": "XYZ"},
+        content_type="application/json",
+        headers=auth(alice),
+    )
+
+    assert response.status_code == 400
+    alice.refresh_from_db()
+    assert alice.indice_charge == "RIR"
+
+
+def test_me_patch_keeps_email(client, alice):
+    response = client.patch(
+        "/api/auth/me/",
+        data={"email": "pirate@example.com"},
+        content_type="application/json",
+        headers=auth(alice),
+    )
+
+    assert response.status_code == 200
+    alice.refresh_from_db()
+    assert alice.email == EMAIL

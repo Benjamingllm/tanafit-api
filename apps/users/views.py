@@ -6,9 +6,13 @@ from rest_framework.response import Response
 from .serializers import RegisterSerializer, UserSerializer
 
 
-@api_view(["GET"])
+@api_view(["GET", "PATCH"])
 def me(request):
-    serializer = UserSerializer(request.user)
+    if request.method == "GET":
+        return Response(UserSerializer(request.user).data)
+    serializer = UserSerializer(request.user, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
     return Response(serializer.data)
 
 
