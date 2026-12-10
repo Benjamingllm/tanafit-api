@@ -5,7 +5,7 @@ Backend de **Tanafit**, une application de suivi de musculation. Cette API servi
 Ce qui est en place :
 
 - comptes identifiés par leur e-mail : inscription, connexion par JWT, profil modifiable ;
-- séances d'entraînement : création, lecture, modification et suppression, avec leurs séries dans l'ordre ;
+- séances d'entraînement : création, lecture, modification et suppression, avec leurs séries dans l'ordre, et corbeille pour restaurer une séance supprimée ;
 - catalogue des groupes musculaires et des exercices, en lecture seule ;
 - modèles d'entraînement (templates), avec leurs exercices prévus dans l'ordre ;
 - listes paginées.
@@ -133,7 +133,9 @@ Toutes les routes qui renvoient une liste la découpent en pages de 20 élément
 | `POST` | `/api/workouts/` | Crée une séance et ses séries. |
 | `GET` | `/api/workouts/<id>/` | Renvoie une séance. |
 | `PATCH` | `/api/workouts/<id>/` | Modifie une séance et, si `sets` est envoyé, ses séries. |
-| `DELETE` | `/api/workouts/<id>/` | Supprime une séance (`204`). |
+| `DELETE` | `/api/workouts/<id>/` | Supprime une séance (`204`) : elle passe dans la corbeille. |
+| `GET` | `/api/workouts/deleted/` | Liste la corbeille : les séances supprimées du compte connecté, la plus récente en premier. Paginée. |
+| `POST` | `/api/workouts/<id>/restore/` | Restaure une séance de la corbeille et la renvoie (`200`). |
 
 Un compte ne voit et ne modifie que ses propres séances : la séance d'un autre compte répond `404`. `PUT` n'est pas accepté, les modifications passent par `PATCH`.
 
@@ -163,7 +165,11 @@ Modification des séries avec `PATCH` : la liste `sets` envoyée remplace celle 
 - sans clé `sets`, les séries ne sont pas touchées ;
 - l'ordre de la nouvelle liste devient celui des séries : pour réordonner, il suffit d'envoyer les `id` dans le nouvel ordre.
 
-La suppression est douce : la séance est désactivée et disparaît des réponses, mais reste en base. Seules les trois dernières séances supprimées de chaque compte sont conservées (`MAX_INACTIVE_WORKOUTS` dans `config/settings.py`), les plus anciennes sont effacées pour de bon. Aucune route ne permet encore de les lister ni de les restaurer.
+La suppression est douce : la séance est désactivée et disparaît des réponses, mais reste en base, dans la corbeille. La corbeille ne garde que les trois dernières séances supprimées de chaque compte (`MAX_INACTIVE_WORKOUTS` dans `config/settings.py`) : au-delà, les plus anciennes sont effacées pour de bon.
+
+- `GET /api/workouts/deleted/` liste la corbeille, avec le même format que la liste des séances.
+- `POST /api/workouts/<id>/restore/` remet la séance parmi les séances actives, avec ses séries. Une séance qui n'est pas dans la corbeille du compte connecté (séance active, séance d'un autre compte, séance effacée) répond `404`.
+- Une séance de la corbeille ne se lit, ne se modifie ni ne se supprime par `/api/workouts/<id>/` : ces routes répondent `404` tant qu'elle n'est pas restaurée.
 
 ### Catalogue : `/api/muscle-groups/` et `/api/exercises/`
 
