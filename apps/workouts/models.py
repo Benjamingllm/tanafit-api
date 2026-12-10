@@ -31,7 +31,7 @@ class Template(models.Model):
 class Workout(models.Model):
     date = models.DateTimeField("Date")
     user = models.ForeignKey(User, on_delete=models.CASCADE)
-    template = models.ForeignKey(Template, null=True, blank=True, on_delete=models.CASCADE)
+    template = models.ForeignKey(Template, null=True, blank=True, on_delete=models.SET_NULL)
     activate = models.BooleanField("activated", default=True)
     name = models.CharField("name", default="workout")
 

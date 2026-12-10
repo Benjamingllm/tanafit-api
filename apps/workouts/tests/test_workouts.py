@@ -275,3 +275,54 @@ def test_update_cannot_deactivate_workout(client, alice):
     assert response.status_code == 200
     workout.refresh_from_db()
     assert workout.activate is True
+
+
+def post_workout(client, user, data):
+    return client.post(
+        reverse("workout-list"), data=data, content_type="application/json", headers=auth(user)
+    )
+
+
+def test_create_accepts_own_template(client, alice):
+    template = Template.objects.create(name="Haut du corps", user=alice)
+    data = {"date": "2026-12-01T18:00:00Z", "name": "Push", "sets": [], "template": template.pk}
+
+    response = post_workout(client, alice, data)
+
+    assert response.status_code == 201
+    assert Workout.objects.get(pk=response.json()["id"]).template == template
+
+
+def test_create_refuses_template_of_other_user(client, alice, bob):
+    bob_template = Template.objects.create(name="Bas du corps", user=bob)
+    data = {"date": "2026-12-01T18:00:00Z", "name": "Push", "sets": [], "template": bob_template.pk}
+
+    response = post_workout(client, alice, data)
+
+    assert response.status_code == 400
+    assert "template" in response.json()
+    assert not Workout.objects.filter(user=alice).exists()
+
+
+def test_update_refuses_template_of_other_user(client, alice, bob):
+    workout = create_workout(alice)
+    bob_template = Template.objects.create(name="Bas du corps", user=bob)
+
+    response = patch_workout(client, alice, workout, {"template": bob_template.pk})
+
+    assert response.status_code == 400
+    workout.refresh_from_db()
+    assert workout.template is None
+
+
+def test_update_can_remove_template(client, alice):
+    template = Template.objects.create(name="Haut du corps", user=alice)
+    workout = Workout.objects.create(
+        date=timezone.now(), user=alice, template=template, name="Push"
+    )
+
+    response = patch_workout(client, alice, workout, {"template": None})
+
+    assert response.status_code == 200
+    workout.refresh_from_db()
+    assert workout.template is None
