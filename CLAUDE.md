@@ -86,7 +86,7 @@ Le détail est dans `docs/git-et-github.md`.
 
 ## État du projet
 
-Comptes, profil, séances, catalogue et templates en place, listes paginées. Reste la corbeille et la mise en production.
+Comptes, profil, séances avec corbeille, catalogue et templates en place, listes paginées. Reste la mise en production.
 
 En place, socle technique :
 
@@ -111,14 +111,14 @@ En place, application `workouts` :
 - séries imbriquées dans `WorkoutSerializer` : créées avec la séance ; un `PATCH` avec `sets` remplace la liste (une série avec `id` est mise à jour, sans `id` elle est créée, absente elle est supprimée) ; `validate_sets` refuse l'`id` d'une série d'une autre séance ; l'ordre de la liste envoyée est gardé dans `Set.position` (lecture seule), et les séries sont renvoyées dans cet ordre
 - outils partagés des sérialiseurs imbriqués dans `apps/core/nested.py` : `require_fields`, `check_item_ids`, `with_positions`, `sync_items` ; un nouveau parent avec enfants s'écrit avec eux, sur le modèle de `WorkoutSerializer`
 - suppression douce d'une séance : `activate` passe à `False` (champ en lecture seule dans l'API) ; chaque compte ne garde que ses `MAX_INACTIVE_WORKOUTS` (3, dans `config/settings.py`) dernières séances supprimées, les plus anciennes sont effacées
+- corbeille : actions `deleted` (`GET /api/workouts/deleted/`, liste paginée des séances supprimées) et `restore` (`POST /api/workouts/<id>/restore/`) sur `WorkoutViewSet` ; `get_queryset` filtre sur `activate=False` quand `self.action` vaut `deleted` ou `restore`, sur `activate=True` sinon
 - catalogue en lecture seule : `/api/muscle-groups/` et `/api/exercises/` (`ReadOnlyModelViewSet`), alimenté depuis l'admin
 - templates : `/api/templates/` et `/api/templates/<id>/` (`TemplateViewSet`) ; une séance ne peut être rattachée qu'à un template de son compte (`validate_template`) ; supprimer un template garde ses séances (`Workout.template` en `SET_NULL`)
 - exercices d'un template imbriqués dans `TemplateSerializer` (champ `exercises`, `TemplateExerciseSerializer`) : mêmes règles que les séries, ordre gardé dans `TemplateExercise.position` ; `set_amount`, `min_rep_amount` et `max_rep_amount` valent au moins 1, et le minimum ne dépasse pas le maximum quand les deux sont envoyés ; lignes chargées par `prefetch_related("exercises__exercise")`
-- tests sur les séances, leur suppression, le catalogue, les templates, le profil, la pagination et le tri des listes : la suite compte 100 tests
+- tests sur les séances, leur suppression, la corbeille, le catalogue, les templates, le profil, la pagination et le tri des listes : la suite compte 107 tests
 
 Pas encore fait :
 
-- corbeille : aucune route ne liste ni ne restaure les séances supprimées ; à décider
 - hébergement : plateforme ou VPS, certificat HTTPS, variables de production
 - HSTS à passer à 1 an une fois HTTPS validé en production
 
@@ -263,3 +263,10 @@ Les pull requests fusionnées sur `main`, dans l'ordre.
 - pytest transforme en erreur `django.core.paginator.UnorderedObjectListWarning` : une liste paginée sans tri fait échouer les tests.
 - Tests dans `apps/core/tests/test_pagination.py` ; les tests qui lisent une liste lisent `["results"]`. La suite compte 100 tests.
 - Problème rencontré : le filtre d'avertissement visait d'abord `rest_framework.pagination`, que pytest ne peut pas importer avant que Django soit configuré ; l'avertissement vient en fait de `django.core.paginator`.
+
+### PR #21 : corbeille des séances
+
+- Actions sur `WorkoutViewSet`, déclarées avec `@action` : `deleted` (`GET /api/workouts/deleted/`) renvoie `self.list(request)`, et `restore` (`POST /api/workouts/<id>/restore/`) remet `activate` à `True` et renvoie la séance.
+- `get_queryset` choisit les séances actives ou la corbeille selon `self.action` : `get_object` et `list` servent ainsi les deux cas, et une séance hors de la corbeille du compte répond `404` à `restore`.
+- Tests dans `test_workout_delete.py`. La suite compte 107 tests.
+- Problème rencontré : une faute de frappe dans un import (`rest_framewors`) empêchait `views.py` de se charger, et faisait échouer tous les tests du fichier d'un coup.
