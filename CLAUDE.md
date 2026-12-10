@@ -7,7 +7,7 @@ Backend de Tanafit, une application de suivi de musculation. L'API servira un fr
 - Python 3.13, Django 5.2 LTS, Django REST Framework
 - djangorestframework-simplejwt pour l'authentification par JWT
 - PostgreSQL 17, pilote psycopg 3
-- Docker Compose : services `web` (Django) et `db` (PostgreSQL)
+- Docker Compose : services `web` (Django), `db` (PostgreSQL) et `adminer` (interface web de la base, sur http://localhost:8080)
 - gunicorn et whitenoise pour l'image de production
 - uv pour les dépendances (`pyproject.toml`, `uv.lock`)
 - ruff (lint et formatage), pre-commit
@@ -51,8 +51,9 @@ uv run python -m pre_commit run --all-files   # pas `pre-commit` : le lanceur .e
 
 - `config/` : `settings.py`, `urls.py`, points d'entrée WSGI et ASGI
 - `Dockerfile` : cible `dev` (utilisée par docker compose) et cible `prod` (par défaut : code copié, statiques collectés, migrations puis gunicorn)
-- `apps/core/` : routes techniques, dont `/api/health/`
+- `apps/core/` : routes techniques, dont `/api/health/`, `OwnedModelViewSet` dans `viewsets.py`, et les outils des sérialiseurs imbriqués dans `nested.py`
 - `apps/users/` : modèle `User` personnalisé, identifié par son e-mail (`AUTH_USER_MODEL = "users.User"`), et routes d'authentification sous `/api/auth/`
+- `apps/workouts/` : catalogue d'exercices, templates, séances et séries ; les ViewSets sont enregistrés sur un `SimpleRouter` dans `urls.py`, inclus sous `/api/`
 - `apps/<app>/tests/` : tests de chaque application, fichiers `test_*.py`
 - `docs/` : notes techniques
 
@@ -63,6 +64,10 @@ uv run python -m pre_commit run --all-files   # pas `pre-commit` : le lanceur .e
 - Une nouvelle application va dans `apps/`, avec `name = "apps.<nom>"` dans son `apps.py`, et s'ajoute à `INSTALLED_APPS`.
 - Les routes de l'API sont sous le préfixe `/api/`.
 - Toute route exige un jeton d'accès par défaut (`IsAuthenticated`). Une route publique le déclare explicitement avec `AllowAny`, comme `/api/health/`.
+- Un objet qui appartient à un compte (séance, template) : son ViewSet hérite d'`OwnedModelViewSet`, qui filtre sur le compte connecté et lui rattache les objets créés ; son sérialiseur exclut `user`. L'objet d'un autre compte répond `404`.
+- Une clé étrangère vers un objet qui appartient à un compte est vérifiée dans le sérialiseur (`validate_<champ>`, comme `validate_template`) : sinon un compte peut pointer vers l'objet d'un autre.
+- Pas de `PUT` : `http_method_names = ["get", "post", "patch", "delete"]`, les modifications passent par `PATCH`.
+- Les objets enfants (les séries d'une séance, les exercices d'un template) s'écrivent par un sérialiseur imbriqué dans celui du parent, dans une transaction, avec les fonctions de `apps/core/nested.py` plutôt qu'une copie de leur logique. Quand l'ordre compte, l'enfant a un champ `position` en lecture seule, rempli par `with_positions`, et `ordering = ["position"]` dans sa `Meta`.
 - Aucun secret dans le code : tout réglage sensible ou propre à un environnement est lu avec django-environ dans `config/settings.py`, et documenté dans `.env.example`.
 - `DEBUG` vaut `False` et `HTTPS` vaut `True` par défaut. `SECRET_KEY` et `DATABASE_URL` n'ont pas de valeur de repli. `HTTPS=False` en développement et en CI, sinon chaque requête HTTP est redirigée.
 - ruff : lignes de 100 caractères, règles `E`, `F`, `I`, `UP`, `B`, `DJ`. Les migrations sont exclues.
@@ -72,6 +77,7 @@ uv run python -m pre_commit run --all-files   # pas `pre-commit` : le lanceur .e
 
 - `main` est stable : jamais de commit direct. Branches `feat/`, `fix/`, `chore/`, `docs/`, fusionnées par pull request en squash.
 - Messages de commit courts, en français, à l'impératif, préfixés `feat:`, `fix:`, `chore:` ou `docs:`.
+- En squash, le titre de la pull request devient le message du commit sur `main` : il suit le même format.
 - Pas de ligne `Co-Authored-By` dans les commits.
 - Ne jamais pousser sur GitHub : c'est le développeur qui le fait.
 
@@ -79,16 +85,16 @@ Le détail est dans `docs/git-et-github.md`.
 
 ## État du projet
 
-Mise en place terminée, aucune fonctionnalité métier.
+Comptes, profil, séances, catalogue et templates en place. Reste la pagination, la corbeille et la mise en production.
 
-En place :
+En place, socle technique :
 
 - squelette Django avec la route `GET /api/health/`, qui répond `{"status": "ok"}`
-- modèle `User` identifié par son adresse e-mail, sans `username`, avec son manager (`User.objects.create_user(email=..., password=...)`) et son écran d'admin
-- environnement Docker de développement, avec rechargement automatique du code
+- modèle `User` identifié par son adresse e-mail, sans `username`, avec son manager (`User.objects.create_user(email=..., password=...)`) et son écran d'admin ; champ `indice_charge` : `RIR` par défaut, ou `RPE`
+- environnement Docker de développement, avec rechargement automatique du code, et adminer pour consulter la base
 - connexion par JWT : `POST /api/auth/login/` (e-mail et mot de passe, insensible à la casse de l'e-mail) renvoie un jeton d'accès de 15 minutes et un jeton de rafraîchissement de 30 jours ; `POST /api/auth/refresh/` renouvelle les deux
 - inscription : `POST /api/auth/register/` (publique) crée un compte à partir d'un e-mail et d'un mot de passe, refuse un e-mail déjà pris quelle que soit la casse et un mot de passe rejeté par `AUTH_PASSWORD_VALIDATORS`, et renvoie le compte créé, sans jetons
-- profil : `GET /api/auth/me/` renvoie le compte connecté (`id`, `email`, `first_name`, `last_name`)
+- profil : `GET /api/auth/me/` renvoie le compte connecté (`id`, `email`, `first_name`, `last_name`, `indice_charge`) ; `PATCH /api/auth/me/` modifie `first_name`, `last_name` et `indice_charge`, `id` et `email` sont en lecture seule
 - sérialiseurs dans `apps/users/serializers.py` : `UserSerializer` pour exposer un compte, `RegisterSerializer` pour l'inscription
 - ruff, pre-commit, pytest, avec des tests sur la route de santé, le CORS, le modèle `User`, la connexion, l'inscription et le profil
 - workflow de CI
@@ -96,11 +102,24 @@ En place :
 - image de production : gunicorn, fichiers statiques servis par whitenoise, logs sur la console
 - réglages HTTPS activés par la variable `HTTPS` : redirection, HSTS d'une heure, cookies sécurisés, confiance dans l'en-tête `X-Forwarded-Proto` du proxy ; `/api/health/` reste accessible en HTTP
 
+En place, application `workouts` :
+
+- modèles : `MuscleGroup`, `Exercise` (rattaché à un groupe musculaire), `Template` (propre à un compte), `TemplateExercise` (exercice prévu dans un template : nombre de séries, fourchette de répétitions), `Workout` (séance d'un compte, éventuellement tirée d'un template), `Set` (série d'une séance) ; tous enregistrés dans l'admin
+- séances : `/api/workouts/` et `/api/workouts/<id>/` (`WorkoutViewSet`), liste triée de la plus récente à la plus ancienne, séries chargées par `prefetch_related("sets__exercise")`
+- séries imbriquées dans `WorkoutSerializer` : créées avec la séance ; un `PATCH` avec `sets` remplace la liste (une série avec `id` est mise à jour, sans `id` elle est créée, absente elle est supprimée) ; `validate_sets` refuse l'`id` d'une série d'une autre séance ; l'ordre de la liste envoyée est gardé dans `Set.position` (lecture seule), et les séries sont renvoyées dans cet ordre
+- outils partagés des sérialiseurs imbriqués dans `apps/core/nested.py` : `require_fields`, `check_item_ids`, `with_positions`, `sync_items` ; un nouveau parent avec enfants s'écrit avec eux, sur le modèle de `WorkoutSerializer`
+- suppression douce d'une séance : `activate` passe à `False` (champ en lecture seule dans l'API) ; chaque compte ne garde que ses `MAX_INACTIVE_WORKOUTS` (3, dans `config/settings.py`) dernières séances supprimées, les plus anciennes sont effacées
+- catalogue en lecture seule : `/api/muscle-groups/` et `/api/exercises/` (`ReadOnlyModelViewSet`), alimenté depuis l'admin
+- templates : `/api/templates/` et `/api/templates/<id>/` (`TemplateViewSet`) ; une séance ne peut être rattachée qu'à un template de son compte (`validate_template`) ; supprimer un template garde ses séances (`Workout.template` en `SET_NULL`)
+- exercices d'un template imbriqués dans `TemplateSerializer` (champ `exercises`, `TemplateExerciseSerializer`) : mêmes règles que les séries, ordre gardé dans `TemplateExercise.position` ; `set_amount`, `min_rep_amount` et `max_rep_amount` valent au moins 1, et le minimum ne dépasse pas le maximum quand les deux sont envoyés ; lignes chargées par `prefetch_related("exercises__exercise")`
+- tests sur les séances, leur suppression, le catalogue, les templates et le profil : la suite compte 88 tests
+
 Pas encore fait :
 
+- pagination, dans une PR à part : `PageNumberPagination` réglée dans `REST_FRAMEWORK` ; les tests qui lisent une liste devront lire `["results"]` ; la liste des templates devra être triée, sinon DRF signale une pagination instable
+- corbeille : aucune route ne liste ni ne restaure les séances supprimées ; à décider
 - hébergement : plateforme ou VPS, certificat HTTPS, variables de production
 - HSTS à passer à 1 an une fois HTTPS validé en production
-- modèles et routes métier
 
 ## Historique
 
@@ -160,3 +179,78 @@ Les pull requests fusionnées sur `main`, dans l'ordre.
 - Avertissement de whitenoise sur l'absence de `staticfiles/` masqué dans pytest.
 - Vérifié : `check --deploy` (seul reste `security.W021`, preload volontairement désactivé), image de production lancée en local, redirection, HSTS et cookie `Secure` contrôlés avec curl.
 - Problèmes rencontrés : middlewares ajoutés en double en fin de liste, et `USER app` dans l'étape de base qui empêchait les étapes suivantes d'écrire dans l'image.
+
+### PR #7 : application `workouts` et modèle de données
+
+- Nouvelle application `apps/workouts` : `MuscleGroup`, `Exercise`, `Template`, `TemplateExercise`, `Workout`, `Set`, migration `0001`, tous enregistrés dans l'admin.
+- Champ `indice_charge` sur `User` (`RIR` ou `RPE`), migration `users.0003`.
+- Service `adminer` dans `docker-compose.yml`, limité à `127.0.0.1:8080`.
+
+### PR #8 : création et liste des séances
+
+- Premières routes, en vues fonctions `@api_view` : lister et créer les séances du compte connecté.
+- `WorkoutSerializer` avec ses séries imbriquées (`SetSerializer`), créées dans la même requête que la séance ; `related_name="sets"` sur `Set.workout`.
+- `SessionAuthentication` ajoutée à côté du JWT.
+- Tests déplacés dans `apps/workouts/tests/`.
+
+### PR #9 : modification d'une séance
+
+- Route de modification en `PATCH` ; la séance d'un autre compte répond `404`.
+
+### PR #10 : suppression d'une séance
+
+- Suppression douce : la séance est désactivée (`activate=False`) et disparaît des réponses.
+- `MAX_INACTIVE_WORKOUTS = 3` dans `config/settings.py` : au-delà, les séances supprimées les plus anciennes du compte sont effacées.
+- Tests dans `test_workout_delete.py`.
+
+### PR #11 : passage aux ViewSets
+
+- `OwnedModelViewSet` dans `apps/core/viewsets.py`, base des ViewSets dont les objets appartiennent à un compte.
+- `WorkoutViewSet` sur un `SimpleRouter` : les routes deviennent `/api/workouts/` et `/api/workouts/<id>/` ; `PUT` exclu.
+- Mise à jour des séries dans `WorkoutSerializer.update` (avec `id` : mise à jour ; sans `id` : création ; absente : suppression), `validate_sets`, et champs obligatoires d'une nouvelle série vérifiés dans `SetSerializer.validate`.
+- Noms corrigés : `Workout.user_id` devient `user`, `Set.wheight` devient `weight`, libellé de `charge_index` (migrations `0004` et `0005`).
+
+### PR #12 : liste des séances optimisée et triée
+
+- Liste triée par date décroissante ; `prefetch_related("sets__exercise")` évite une requête par séance et par série.
+- `activate` vaut `True` par défaut et passe en lecture seule dans l'API (migration `0006`).
+
+### PR #13 : documentation de l'API
+
+- `README.md` : routes, exemple de création d'une séance, règles de modification des séries, modèle de données.
+
+### PR #14 : catalogue en lecture seule
+
+- `MuscleGroupViewSet` et `ExerciseViewSet` (`ReadOnlyModelViewSet`) : `/api/muscle-groups/` et `/api/exercises/`.
+- Le routeur enregistre chaque ViewSet avec son préfixe ; `apps.workouts.urls` est inclus sous `/api/` au lieu de `/api/workouts/`.
+- Tests dans `test_catalogue.py` : lecture, et refus de la création, de la modification et de la suppression.
+
+### PR #15 : templates
+
+- `TemplateViewSet` (hérite d'`OwnedModelViewSet`) et `TemplateSerializer` : `/api/templates/`, chaque compte ne voit que ses templates.
+- `validate_template` dans `WorkoutSerializer` : une séance ne peut pas être rattachée au template d'un autre compte.
+- `Workout.template` passe de `CASCADE` à `SET_NULL` : supprimer un template ne supprime plus ses séances (migration `0007`).
+- Tests dans `test_templates.py`, et quatre tests sur le template d'une séance dans `test_workouts.py`. La suite compte 67 tests.
+
+### PR #16 : exercices d'un template
+
+- `apps/core/nested.py` : `require_fields`, `check_item_ids`, `with_positions` et `sync_items`, tirées de `WorkoutSerializer` pour servir à tous les sérialiseurs imbriqués ; `SetSerializer` et `WorkoutSerializer` les utilisent.
+- `TemplateExercise` : `related_name="exercises"`, champ `position`, `ordering = ["position"]` (migration `0008`).
+- `TemplateExerciseSerializer` imbriqué dans `TemplateSerializer` (champ `exercises`, facultatif) : création, remplacement de la liste par `PATCH`, ordre de la liste gardé dans `position` ; au moins 1 pour les trois nombres, minimum de répétitions inférieur ou égal au maximum.
+- `TemplateViewSet` : `prefetch_related("exercises__exercise")`, vérifié par un test qui compte les requêtes SQL.
+- Problème rencontré : le hook `ruff format` qui échoue au commit parce que la correction faite par `uv run ruff format .` n'avait pas été ajoutée avec `git add`.
+
+### PR #17 : indice de charge dans le profil
+
+- `UserSerializer` expose `indice_charge` ; `id` et `email` en lecture seule.
+- `/api/auth/me/` accepte `PATCH` : `first_name`, `last_name` et `indice_charge` (`RIR` ou `RPE`, toute autre valeur répond `400`).
+
+### PR #18 : ordre des séries
+
+- `Set` : champ `position` et `ordering = ["position"]` (migration `0009`).
+- `WorkoutSerializer` remplit `position` avec `with_positions` à la création et au `PATCH` : les séries gardent l'ordre de la liste envoyée.
+
+### PR #19 : documentation à jour
+
+- `README.md` : routes du catalogue et des templates, exercices d'un template, profil modifiable, ordre des séries.
+- `CLAUDE.md` : état du projet, conventions des sérialiseurs imbriqués, historique des PR #7 à #19. La suite compte 88 tests.
