@@ -8,7 +8,7 @@ Ce qui est en place :
 - séances d'entraînement : création, lecture, modification et suppression, avec leurs séries dans l'ordre, et corbeille pour restaurer une séance supprimée ;
 - catalogue des groupes musculaires et des exercices, en lecture seule ;
 - historique d'un exercice : les séances où il a été fait, avec leurs séries ;
-- modèles d'entraînement (templates), avec leurs exercices prévus dans l'ordre ;
+- modèles d'entraînement (templates), avec leurs exercices prévus dans l'ordre, et démarrage d'une séance depuis un template ;
 - listes paginées.
 
 ## Stack
@@ -154,7 +154,7 @@ Exemple de création :
 ```
 
 - `template` (l'`id` d'un modèle d'entraînement) est facultatif.
-- Pour chaque série, `exercise`, `reps`, `weight` et `charge_index` sont obligatoires. En lecture, chaque série porte aussi `exercise_name`.
+- Pour chaque nouvelle série, les clés `exercise`, `reps`, `weight` et `charge_index` sont obligatoires. `reps`, `weight` et `charge_index` peuvent valoir `null` : la série est alors vide, prévue mais pas encore faite. En lecture, chaque série porte aussi `exercise_name`.
 - Les séries gardent l'ordre de la liste envoyée : la première reçoit `position` 0, la suivante 1, et ainsi de suite. Elles sont renvoyées dans cet ordre.
 - Les champs `activate` et `position` sont en lecture seule.
 
@@ -207,6 +207,7 @@ Exemple de réponse de `GET /api/exercises/1/history/` :
 
 - L'historique ne contient que les séances du compte connecté, hors corbeille.
 - Chaque séance apparaît une fois, avec uniquement les séries de l'exercice demandé, dans leur ordre (`position`). Les échauffements sont inclus, repérables par `is_warmup`.
+- Les séries vides (`reps` à `null`) sont ignorées : une séance démarrée depuis un template et pas encore remplie n'apparaît pas.
 - Un exercice jamais fait renvoie une liste vide ; un exercice inconnu répond `404`.
 
 ### Templates : `/api/templates/`
@@ -220,6 +221,7 @@ Un template est un modèle d'entraînement : la liste des exercices prévus, ave
 | `GET` | `/api/templates/<id>/` | Renvoie un template. |
 | `PATCH` | `/api/templates/<id>/` | Modifie un template et, si `exercises` est envoyé, ses exercices. |
 | `DELETE` | `/api/templates/<id>/` | Supprime un template et ses exercices (`204`). Les séances tirées de ce template sont gardées, sans template. |
+| `POST` | `/api/templates/<id>/start/` | Démarre une séance depuis le template et la renvoie (`201`). |
 
 Comme pour les séances, un compte ne voit que ses templates : celui d'un autre compte répond `404`, et `PUT` n'est pas accepté.
 
@@ -242,6 +244,14 @@ Exemple de création :
 
 Une séance peut indiquer le template dont elle est tirée avec son champ `template`, à condition que ce template appartienne au même compte.
 
+Démarrer une séance avec `POST /api/templates/<id>/start/` (sans corps) :
+
+- crée une séance du compte connecté, nommée comme le template, rattachée à lui et datée de l'instant du démarrage ;
+- y ajoute, pour chaque exercice du template et dans son ordre, `set_amount` séries vides : `reps`, `weight` et `charge_index` à `null`, `is_warmup` à `false` ;
+- renvoie la séance au même format que `GET /api/workouts/<id>/`.
+
+Le front remplit ensuite les séries au fil de l'entraînement avec `PATCH /api/workouts/<id>/`. Le template d'un autre compte répond `404`.
+
 ### Modèle de données
 
 L'application `workouts` définit :
@@ -253,7 +263,7 @@ L'application `workouts` définit :
 | `Template` | modèle d'entraînement, propre à un compte |
 | `TemplateExercise` | exercice prévu dans un modèle : nombre de séries, fourchette de répétitions, position |
 | `Workout` | séance d'un compte, à une date, éventuellement tirée d'un modèle |
-| `Set` | série d'une séance : exercice, répétitions, charge, indice de charge, échauffement ou non, position |
+| `Set` | série d'une séance : exercice, répétitions, charge, indice de charge (vides tant que la série n'est pas faite), échauffement ou non, position |
 
 Chaque compte choisit aussi son indice de charge (`indice_charge` sur `User`) : `RIR` par défaut, ou `RPE`.
 
