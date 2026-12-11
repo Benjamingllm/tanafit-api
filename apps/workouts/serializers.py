@@ -116,3 +116,17 @@ class TemplateSerializer(serializers.ModelSerializer):
             if exercises is not None:
                 sync_items(template.exercises, with_positions(exercises))
         return template
+
+
+class ExerciseHistorySetSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Set
+        fields = ["id", "position", "reps", "weight", "charge_index", "is_warmup"]
+
+
+class ExerciseHistorySerializer(serializers.ModelSerializer):
+    sets = ExerciseHistorySetSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Workout
+        fields = ["id", "date", "name", "sets"]

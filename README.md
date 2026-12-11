@@ -7,6 +7,7 @@ Ce qui est en place :
 - comptes identifiés par leur e-mail : inscription, connexion par JWT, profil modifiable ;
 - séances d'entraînement : création, lecture, modification et suppression, avec leurs séries dans l'ordre, et corbeille pour restaurer une séance supprimée ;
 - catalogue des groupes musculaires et des exercices, en lecture seule ;
+- historique d'un exercice : les séances où il a été fait, avec leurs séries ;
 - modèles d'entraînement (templates), avec leurs exercices prévus dans l'ordre ;
 - listes paginées.
 
@@ -179,8 +180,34 @@ La suppression est douce : la séance est désactivée et disparaît des répons
 | `GET` | `/api/muscle-groups/<id>/` | Renvoie un groupe musculaire. |
 | `GET` | `/api/exercises/` | Liste les exercices par nom, chacun avec l'`id` de son groupe musculaire (`muscle_group`). Paginée. |
 | `GET` | `/api/exercises/<id>/` | Renvoie un exercice. |
+| `GET` | `/api/exercises/<id>/history/` | Historique de l'exercice pour le compte connecté : ses séances où l'exercice apparaît, la plus récente en premier, avec les séries de cet exercice. Paginée. |
 
 Le catalogue est commun à tous les comptes et en lecture seule : `POST`, `PATCH` et `DELETE` répondent `405`. Il s'alimente depuis l'admin Django.
+
+Exemple de réponse de `GET /api/exercises/1/history/` :
+
+```json
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 11,
+      "date": "2026-11-24T18:30:00Z",
+      "name": "Push",
+      "sets": [
+        {"id": 3, "position": 0, "reps": 12, "weight": 40.0, "charge_index": 3, "is_warmup": true},
+        {"id": 4, "position": 1, "reps": 8, "weight": 80.0, "charge_index": 2, "is_warmup": false}
+      ]
+    }
+  ]
+}
+```
+
+- L'historique ne contient que les séances du compte connecté, hors corbeille.
+- Chaque séance apparaît une fois, avec uniquement les séries de l'exercice demandé, dans leur ordre (`position`). Les échauffements sont inclus, repérables par `is_warmup`.
+- Un exercice jamais fait renvoie une liste vide ; un exercice inconnu répond `404`.
 
 ### Templates : `/api/templates/`
 

@@ -69,6 +69,8 @@ uv run python -m pre_commit run --all-files   # pas `pre-commit` : le lanceur .e
 - Une clé étrangère vers un objet qui appartient à un compte est vérifiée dans le sérialiseur (`validate_<champ>`, comme `validate_template`) : sinon un compte peut pointer vers l'objet d'un autre.
 - Pas de `PUT` : `http_method_names = ["get", "post", "patch", "delete"]`, les modifications passent par `PATCH`.
 - Les objets enfants (les séries d'une séance, les exercices d'un template) s'écrivent par un sérialiseur imbriqué dans celui du parent, dans une transaction, avec les fonctions de `apps/core/nested.py` plutôt qu'une copie de leur logique. Quand l'ordre compte, l'enfant a un champ `position` en lecture seule, rempli par `with_positions`, et `ordering = ["position"]` dans sa `Meta`.
+- Une action qui renvoie une liste d'un autre modèle que celui du ViewSet (comme `history` sur `ExerciseViewSet`, qui renvoie des séances) : `serializer_class=` dans le `@action`, puis `self.paginate_queryset`, `self.get_serializer(page, many=True)` et `self.get_paginated_response`, au lieu de `self.list`.
+- Un sérialiseur par forme de réponse : une lecture qui n'a pas la forme d'un sérialiseur d'écriture a son propre sérialiseur en lecture seule (`ExerciseHistorySerializer`, `ExerciseHistorySetSerializer`) plutôt que de réutiliser celui d'écriture.
 - Aucun secret dans le code : tout réglage sensible ou propre à un environnement est lu avec django-environ dans `config/settings.py`, et documenté dans `.env.example`.
 - `DEBUG` vaut `False` et `HTTPS` vaut `True` par défaut. `SECRET_KEY` et `DATABASE_URL` n'ont pas de valeur de repli. `HTTPS=False` en développement et en CI, sinon chaque requête HTTP est redirigée.
 - ruff : lignes de 100 caractères, règles `E`, `F`, `I`, `UP`, `B`, `DJ`. Les migrations sont exclues.
@@ -86,7 +88,7 @@ Le détail est dans `docs/git-et-github.md`.
 
 ## État du projet
 
-Comptes, profil, séances avec corbeille, catalogue et templates en place, listes paginées. Reste la mise en production.
+Comptes, profil, séances avec corbeille, catalogue avec historique d'un exercice et templates en place, listes paginées. Reste la mise en production.
 
 En place, socle technique :
 
@@ -113,9 +115,10 @@ En place, application `workouts` :
 - suppression douce d'une séance : `activate` passe à `False` (champ en lecture seule dans l'API) ; chaque compte ne garde que ses `MAX_INACTIVE_WORKOUTS` (3, dans `config/settings.py`) dernières séances supprimées, les plus anciennes sont effacées
 - corbeille : actions `deleted` (`GET /api/workouts/deleted/`, liste paginée des séances supprimées) et `restore` (`POST /api/workouts/<id>/restore/`) sur `WorkoutViewSet` ; `get_queryset` filtre sur `activate=False` quand `self.action` vaut `deleted` ou `restore`, sur `activate=True` sinon
 - catalogue en lecture seule : `/api/muscle-groups/` et `/api/exercises/` (`ReadOnlyModelViewSet`), alimenté depuis l'admin
+- historique d'un exercice : action `history` sur `ExerciseViewSet` (`GET /api/exercises/<id>/history/`), liste paginée des séances actives du compte où l'exercice apparaît, de la plus récente à la plus ancienne ; `.distinct()` pour qu'une séance n'apparaisse qu'une fois, et `Prefetch("sets", queryset=...)` pour ne garder que les séries de l'exercice, triées par `position` ; réponse décrite par `ExerciseHistorySerializer` (séance : `id`, `date`, `name`, `sets`) et `ExerciseHistorySetSerializer`
 - templates : `/api/templates/` et `/api/templates/<id>/` (`TemplateViewSet`) ; une séance ne peut être rattachée qu'à un template de son compte (`validate_template`) ; supprimer un template garde ses séances (`Workout.template` en `SET_NULL`)
 - exercices d'un template imbriqués dans `TemplateSerializer` (champ `exercises`, `TemplateExerciseSerializer`) : mêmes règles que les séries, ordre gardé dans `TemplateExercise.position` ; `set_amount`, `min_rep_amount` et `max_rep_amount` valent au moins 1, et le minimum ne dépasse pas le maximum quand les deux sont envoyés ; lignes chargées par `prefetch_related("exercises__exercise")`
-- tests sur les séances, leur suppression, la corbeille, le catalogue, les templates, le profil, la pagination et le tri des listes : la suite compte 107 tests
+- tests sur les séances, leur suppression, la corbeille, le catalogue, l'historique d'un exercice, les templates, le profil, la pagination et le tri des listes : la suite compte 118 tests
 
 Pas encore fait :
 
@@ -270,3 +273,11 @@ Les pull requests fusionnées sur `main`, dans l'ordre.
 - `get_queryset` choisit les séances actives ou la corbeille selon `self.action` : `get_object` et `list` servent ainsi les deux cas, et une séance hors de la corbeille du compte répond `404` à `restore`.
 - Tests dans `test_workout_delete.py`. La suite compte 107 tests.
 - Problème rencontré : une faute de frappe dans un import (`rest_framewors`) empêchait `views.py` de se charger, et faisait échouer tous les tests du fichier d'un coup.
+
+### PR #22 : historique d'un exercice
+
+- Action `history` sur `ExerciseViewSet` (`GET /api/exercises/<id>/history/`, `detail=True`) : les séances actives du compte connecté où l'exercice apparaît, de la plus récente à la plus ancienne, chacune avec les séries de cet exercice uniquement. Paginée à la main dans l'action, avec `serializer_class=ExerciseHistorySerializer` dans le décorateur.
+- Séances filtrées par `sets__exercise`, avec `.distinct()` ; séries filtrées par `Prefetch("sets", queryset=Set.objects.filter(exercise=...))`. Le nombre de requêtes SQL ne grossit pas avec le nombre de séances.
+- `ExerciseHistorySerializer` (séance : `id`, `date`, `name`, `sets`) et `ExerciseHistorySetSerializer` (série sans `exercise` ni `workout`), en lecture seule, plutôt que `WorkoutSerializer` et `SetSerializer` : pas de champs répétés, pas de requête par série pour `exercise_name`, pas de logique d'écriture.
+- Tests dans `test_exercise_history.py`. La suite compte 118 tests.
+- Problèmes rencontrés : depuis un exercice, le chemin vers les séries s'appelle `set` et non `sets` (`sets` est le `related_name` de `Set.workout`, valable depuis une séance) ; et `sets` cité dans les `fields` d'un `ModelSerializer` sans sérialiseur déclaré ne renvoie que des `id`, et toutes les séries de la séance.
