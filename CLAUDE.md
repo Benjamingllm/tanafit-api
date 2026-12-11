@@ -102,7 +102,7 @@ Le détail est dans `docs/git-et-github.md`.
 
 ## État du projet
 
-Comptes, profil, séances avec corbeille, catalogue avec historique d'un exercice, templates et démarrage d'une séance depuis un template, avec les valeurs de la dernière fois, en place, listes paginées. Le code est prêt pour le déploiement sur Coolify ; reste à configurer la branche `production`, le DNS, le staging et la production.
+Comptes, profil, séances avec corbeille, catalogue avec historique d'un exercice, templates et démarrage d'une séance depuis un template, avec les valeurs de la dernière fois, en place, listes paginées. L'API est en ligne sur le VPS Coolify : staging (`api-staging.<domaine>`, branche `main`) et production (`api.<domaine>`, branche `production`), vérifiés le 2026-12-11.
 
 En place, socle technique :
 
@@ -120,6 +120,8 @@ En place, socle technique :
 - réglages HTTPS activés par la variable `HTTPS` : redirection, HSTS (durée lue dans `HSTS_SECONDS`, 1 heure par défaut), cookies sécurisés, confiance dans l'en-tête `X-Forwarded-Proto` du proxy ; `/api/health/` reste accessible en HTTP
 - `ENVIRONMENT` (`local`, `staging`, `production`) affiché dans l'en-tête et le titre de l'admin (`config/urls.py`)
 - déploiement décrit dans `docs/deploiement.md` : staging depuis `main`, production depuis `production`, une base PostgreSQL par environnement, `localhost` dans `ALLOWED_HOSTS` pour le contrôle de santé
+- en ligne sur Coolify : projet `tanafit`, environnements `staging` (`tanafit-db-staging`, `tanafit-api-staging`) et `production` (`tanafit-db-prod`, `tanafit-api-prod`) ; bases en `postgres:18-alpine`, privées, stockage sur `/var/lib/postgresql` ; déploiement automatique à chaque push sur la branche suivie ; contrôle de santé sur `/api/health/` ; `CORS_ALLOWED_ORIGINS` absente en production tant qu'il n'y a pas de front
+- côté GitHub : `Image` obligatoire dans `protection-main` ; branche `production` protégée par le ruleset `protection-production`
 - pagination : `StandardPagination` (`apps/core/pagination.py`), réglée par défaut dans `REST_FRAMEWORK` ; pages de 20 éléments, `?page_size=` jusqu'à 100 ; réponse `{count, next, previous, results}`
 
 En place, application `workouts` :
@@ -140,12 +142,13 @@ En place, application `workouts` :
 
 Pas encore fait :
 
-- déjà fait côté configuration : `Image` dans les vérifications de `protection-main`, branche `production` et ruleset `protection-production`, enregistrement DNS `api-staging` (vérifié : il arrive sur le proxy de Coolify ; `api` reste à vérifier), GitHub App, projet `tanafit` avec ses environnements `staging` et `production`, base `tanafit-db-staging` en PostgreSQL 18
+- production, si ce n'est pas encore fait : superuser (mot de passe enregistré dans le gestionnaire avant la saisie), `check --deploy`, catalogue saisi dans l'admin, test de persistance (redémarrer `tanafit-db-prod`), et une sauvegarde quotidienne planifiée dont une exécution réussie est visible dans *Backups*
+- HSTS à passer à 1 an (`HSTS_SECONDS=31536000` dans les variables de `tanafit-api-prod`, puis redéployer) à partir du 2026-12-28, si HTTPS n'a posé aucun problème d'ici là
+- stockage S3 hors du VPS pour les sauvegardes de la base de production (reporté), puis un test de restauration dans une base jetable
 - vérifier que `protection-production` refuse bien un force push (`git push --force origin main~1:production`)
-- Coolify staging : créer l'application (branche `main`), ses variables et son contrôle de santé, déployer, créer le superuser (variables dans `docs/deploiement.md`)
-- Coolify production : base PostgreSQL 18 et application (branche `production`) ; sauvegardes quotidiennes de la base
 - catalogue (groupes musculaires, exercices) créé par une migration de données, pour qu'une base neuve l'ait dès le premier déploiement
-- HSTS à passer à 1 an (`HSTS_SECONDS=31536000` dans Coolify) une fois HTTPS validé en production
+- `max_length` sur les `CharField` `name` (`MuscleGroup`, `Exercise`, `Template`, `Workout`) : limite la longueur acceptée par l'API, et garde le code portable vers une autre base
+- `CORS_ALLOWED_ORIGINS` du staging et de la production à compléter quand le front aura ses adresses
 
 ## Historique
 
@@ -338,3 +341,10 @@ Les pull requests fusionnées sur `main`, dans l'ordre.
 - Coolify : bases en `postgres:18-alpine` ; Coolify monte déjà le stockage sur `/var/lib/postgresql`.
 - Choix : la même version majeure partout, pour que les tests vérifient la version qui tourne en staging et en production.
 - Problème rencontré : `psql` lancé par `docker compose exec` sans `-T` ouvre un afficheur (`(END)`), dont on sort avec `q`.
+
+### PR #27 : doc après la mise en ligne
+
+- `CLAUDE.md` : état du projet en ligne (staging et production sur Coolify), ressources Coolify, protections GitHub, « Pas encore fait » réécrit.
+- `docs/deploiement.md` : réglage des variables dans Coolify (runtime seulement), `CORS_ALLOWED_ORIGINS` absente en production sans front, sauvegardes, mot de passe du superuser et `changepassword`, test de persistance, section « Dépannage ».
+- Mise en place faite à la main, hors code : branche `production` et son ruleset, DNS `api` et `api-staging`, GitHub App de Coolify, projet `tanafit` avec ses deux environnements, bases PostgreSQL 18, applications, variables, contrôles de santé ; sur le staging, superuser, catalogue saisi dans l'admin et test de persistance réussi.
+- Problèmes rencontrés : `DATABASE_URL` laissée au texte d'exemple, qui faisait échouer le contrôle de santé avec des erreurs `fields.E120` trompeuses (moteur factice) ; mot de passe du superuser non enregistré, réinitialisé avec `changepassword`.
