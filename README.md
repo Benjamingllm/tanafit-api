@@ -9,7 +9,8 @@ Ce qui est en place :
 - catalogue des groupes musculaires et des exercices, en lecture seule ;
 - historique d'un exercice : les séances où il a été fait, avec leurs séries ;
 - modèles d'entraînement (templates), avec leurs exercices prévus dans l'ordre, et démarrage d'une séance depuis un template ;
-- listes paginées.
+- listes paginées ;
+- déploiement prêt pour Coolify, avec un staging et une production.
 
 ## Stack
 
@@ -25,6 +26,7 @@ Ce qui est en place :
 | Qualité | ruff (lint et formatage), pre-commit |
 | Tests | pytest, pytest-django |
 | Intégration continue | GitHub Actions |
+| Hébergement | VPS avec Coolify : staging (branche `main`) et production (branche `production`) |
 
 ## Prérequis
 
@@ -326,7 +328,7 @@ Les migrations sont aussi appliquées automatiquement à chaque démarrage.
 
 ### Image de production
 
-`docker compose` construit la cible `dev` du Dockerfile. La cible `prod`, construite par défaut, copie le code dans l'image, collecte les fichiers statiques et lance gunicorn.
+`docker compose` construit la cible `dev` du Dockerfile. La cible `prod`, construite par défaut, copie le code dans l'image, collecte les fichiers statiques et lance gunicorn. Elle contient aussi `curl`, qui sert au contrôle de santé de Coolify. La CI la construit à chaque pull request (job `Image`) et y lance `check --deploy`.
 
 | Action | Commande |
 |---|---|
@@ -335,6 +337,15 @@ Les migrations sont aussi appliquées automatiquement à chaque démarrage.
 | Vérifier les réglages de production | `docker compose exec -e DEBUG=False -e HTTPS=True web python manage.py check --deploy` |
 
 `check --deploy` signale `security.W021` (HSTS preload) : c'est voulu, l'inscription sur la liste de preload des navigateurs est quasi irréversible.
+
+### Déploiement
+
+| Action | Commande |
+|---|---|
+| Déployer sur le staging | fusionner une pull request dans `main` : Coolify déploie tout seul |
+| Promouvoir en production | `git switch main`, `git pull`, puis `git push origin main:production` |
+
+Les environnements, la configuration de Coolify, les variables de chaque environnement et le retour arrière sont décrits dans [docs/deploiement.md](docs/deploiement.md).
 
 ### Ménage
 
@@ -359,7 +370,7 @@ tanafit-api/
 │   ├── users/           # modèle User personnalisé, routes /api/auth/
 │   └── workouts/        # catalogue, templates, séances et séries, routes /api/workouts/, /api/templates/…
 ├── config/              # réglages, routes principales, points d'entrée
-├── docs/                # notes techniques
+├── docs/                # notes techniques : git et GitHub, déploiement
 ├── Dockerfile
 ├── docker-compose.yml
 ├── manage.py
@@ -372,13 +383,15 @@ Les tests de chaque application sont dans son dossier `tests/`.
 
 `apps/core/nested.py` regroupe les fonctions des sérialiseurs imbriqués, qui écrivent un parent avec la liste de ses enfants (une séance et ses séries, un template et ses exercices) : vérifier les champs d'un nouvel enfant, vérifier que les `id` envoyés appartiennent au parent, numéroter les positions, et faire correspondre les enfants en base à la liste reçue.
 
-Tous les réglages sensibles sont lus dans les variables d'environnement. Si la variable est absente, `DEBUG` vaut `False` et `HTTPS` vaut `True`, et l'application refuse de démarrer sans `SECRET_KEY` ni `DATABASE_URL`.
+Tous les réglages sensibles sont lus dans les variables d'environnement. Si la variable est absente, `DEBUG` vaut `False`, `HTTPS` vaut `True`, `HSTS_SECONDS` vaut 3600 et `ENVIRONMENT` vaut `local`, et l'application refuse de démarrer sans `SECRET_KEY` ni `DATABASE_URL`.
 
-`HTTPS` active la redirection vers HTTPS, l'en-tête HSTS et les cookies sécurisés. Le certificat, lui, est géré par le proxy de l'hébergeur, qui transmet les requêtes à gunicorn en HTTP. En développement et en CI, `HTTPS` vaut `False`.
+`HTTPS` active la redirection vers HTTPS, l'en-tête HSTS (pendant `HSTS_SECONDS` secondes) et les cookies sécurisés. Le certificat, lui, est géré par le proxy de l'hébergeur, qui transmet les requêtes à gunicorn en HTTP. En développement et en CI, `HTTPS` vaut `False`.
+
+`ENVIRONMENT` (`local`, `staging` ou `production`) s'affiche dans l'en-tête de l'admin, pour ne pas confondre les environnements.
 
 ## Branches et commits
 
-`main` est toujours stable. On n'y commite jamais directement : chaque changement passe par une branche courte et une pull request.
+`main` est toujours stable. On n'y commite jamais directement : chaque changement passe par une branche courte et une pull request. `main` est déployée sur le staging ; la branche `production`, qui ne fait qu'avancer sur `main` lors d'une promotion, est déployée en production.
 
 | Préfixe de branche | Usage | Exemple |
 |---|---|---|
@@ -395,5 +408,7 @@ fix: corrige le calcul du volume total
 chore: met à jour Django
 docs: complète le guide d'installation
 ```
+
+Avec un seul commit sur la branche, GitHub préremplit le titre de la pull request avec son message ; avec plusieurs, il prend le nom de la branche, et il faut corriger le titre avant la fusion. C'est ce titre qui devient le commit sur `main` à la fusion en squash.
 
 Le cycle de travail complet et les réglages du dépôt GitHub sont décrits dans [docs/git-et-github.md](docs/git-et-github.md).

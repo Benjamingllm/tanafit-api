@@ -30,6 +30,10 @@ CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
 
 # Production : le code est copié dans l'image et servi par gunicorn (cible par défaut)
 FROM base AS prod
+# curl sert au contrôle de santé de Coolify, lancé dans le conteneur
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
 COPY . .
 # Les réglages exigent SECRET_KEY et DATABASE_URL. Des valeurs factices suffisent :
 # collectstatic ne se connecte pas à la base.

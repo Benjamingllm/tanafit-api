@@ -9,8 +9,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 MAX_INACTIVE_WORKOUTS = 3
 
 env = environ.Env(
+    ENVIRONMENT=(str, "local"),
     DEBUG=(bool, False),
     HTTPS=(bool, True),
+    HSTS_SECONDS=(int, 60 * 60),
     ALLOWED_HOSTS=(list, []),
     CORS_ALLOWED_ORIGINS=(list, []),
 )
@@ -19,6 +21,8 @@ env = environ.Env(
 environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("SECRET_KEY")
+# Nom de l'environnement (local, staging, production), affiché dans l'en-tête de l'admin.
+ENVIRONMENT = env("ENVIRONMENT")
 DEBUG = env("DEBUG")
 HTTPS = env("HTTPS")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
@@ -118,8 +122,9 @@ if HTTPS:
     SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    # 1 heure pour commencer ; passer à 1 an (60 * 60 * 24 * 365) une fois HTTPS validé.
-    SECURE_HSTS_SECONDS = 60 * 60
+    # Durée lue dans HSTS_SECONDS : 1 heure par défaut. Passer à 1 an (31536000)
+    # dans les variables de la production une fois HTTPS validé.
+    SECURE_HSTS_SECONDS = env("HSTS_SECONDS")
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 
 # Tout sur la console, que Docker récupère. Sans ça, avec DEBUG=False,
