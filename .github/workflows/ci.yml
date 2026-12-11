@@ -43,3 +43,16 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest
 
+  image:
+    name: Image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --target prod -t tanafit-api:ci .
+      - name: Vérifications de déploiement de Django
+        run: >-
+          docker run --rm
+          -e SECRET_KEY=cle-factice-pour-la-ci-assez-longue-pour-le-controle-de-django-1234567890
+          -e ALLOWED_HOSTS=api.example.com
+          -e DATABASE_URL=postgres://ci@localhost/ci
+          tanafit-api:ci python manage.py check --deploy

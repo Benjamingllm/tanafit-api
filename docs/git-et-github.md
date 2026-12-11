@@ -74,18 +74,30 @@ git push -u origin feat/creation-seance
 
 Ensuite, sur GitHub :
 
-1. ouvrir la pull request vers `main`, avec un titre qui suit la convention ;
-2. attendre que les deux vérifications de la CI, `Lint` et `Tests`, soient vertes ;
+1. ouvrir la pull request vers `main`, avec un titre qui suit la convention. Avec un seul commit sur la branche, GitHub préremplit le titre avec son message ; avec plusieurs, il prend le nom de la branche, qu'il faut remplacer ;
+2. attendre que les trois vérifications de la CI, `Lint`, `Tests` et `Image`, soient vertes ;
 3. relire le diff ;
-4. fusionner avec **Squash and merge**.
+4. fusionner avec **Squash and merge**. Coolify déploie alors `main` sur le staging.
 
 Puis revenir en local :
 
 ```powershell
 git switch main
 git pull
-git branch -d feat/creation-seance
+git branch -D feat/creation-seance
 ```
+
+`-D` plutôt que `-d` : après une fusion en squash, Git ne reconnaît pas la branche comme fusionnée.
+
+Une fois la version validée sur le staging, la promouvoir en production :
+
+```powershell
+git switch main
+git pull
+git push origin main:production
+```
+
+Le détail est dans [deploiement.md](deploiement.md).
 
 Si ruff modifie un fichier pendant un commit, le commit est annulé. Il suffit de refaire `git add .` puis `git commit`.
 
@@ -141,7 +153,18 @@ Règles à cocher :
 Précisions :
 
 - pour **Require a pull request**, laisser le nombre d'approbations requises à **0** : seul sur le projet, on ne peut pas approuver sa propre pull request ;
-- pour **Require status checks**, ajouter les deux vérifications `Lint` et `Tests`. Elles n'apparaissent dans la liste qu'après une première exécution de la CI : il faut donc ouvrir la première pull request **avant** de faire ce réglage.
+- pour **Require status checks**, ajouter les trois vérifications `Lint`, `Tests` et `Image`. Elles n'apparaissent dans la liste qu'après une première exécution de la CI : il faut donc ouvrir une pull request qui les contient **avant** de faire ce réglage.
+
+### Protection de `production`
+
+Un second ruleset de type *branch*, `protection-production` :
+
+- **Enforcement status** : Active ;
+- **Target branches** : *Include by pattern*, `production`.
+
+Règles à cocher : **Restrict deletions** et **Block force pushes**. Ne pas cocher **Require a pull request before merging** : la promotion est un push direct (`git push origin main:production`).
+
+Sans force push, `production` ne peut qu'avancer en avance rapide sur `main` : elle ne diverge jamais et ne recule jamais.
 
 ### Limite de l'offre gratuite
 

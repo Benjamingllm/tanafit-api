@@ -12,7 +12,8 @@ Backend de Tanafit, une application de suivi de musculation. L'API servira un fr
 - uv pour les dépendances (`pyproject.toml`, `uv.lock`)
 - ruff (lint et formatage), pre-commit
 - pytest et pytest-django
-- GitHub Actions : jobs `Lint` et `Tests` sur chaque pull request
+- GitHub Actions : jobs `Lint`, `Tests` et `Image` (construction de l'image de prod et `check --deploy`) sur chaque pull request
+- Hébergement : VPS avec Coolify ; staging déployé depuis `main`, production depuis la branche `production`
 
 ## Commandes
 
@@ -31,6 +32,15 @@ docker compose exec web python manage.py createsuperuser
 docker compose exec -e DEBUG=False -e HTTPS=True web python manage.py check --deploy
 docker build -t tanafit-api:prod .   # image de production
 docker run --rm -p 8001:8000 --env-file .env -e DEBUG=False --network tanafit-api_default tanafit-api:prod
+docker run --rm tanafit-api:prod curl --version   # curl présent pour le contrôle de santé de Coolify
+```
+
+Promouvoir en production une version validée sur le staging (c'est le développeur qui pousse) :
+
+```powershell
+git switch main
+git pull
+git push origin main:production
 ```
 
 Dans PowerShell 5.1, `curl` est un alias d'`Invoke-WebRequest` : utiliser `curl.exe`. Une commande `sh -c '...'` avec des guillemets imbriqués passée à `docker` est mal transmise : la lancer depuis Bash.
@@ -50,12 +60,12 @@ uv run python -m pre_commit run --all-files   # pas `pre-commit` : le lanceur .e
 ## Structure
 
 - `config/` : `settings.py`, `urls.py`, points d'entrée WSGI et ASGI
-- `Dockerfile` : cible `dev` (utilisée par docker compose) et cible `prod` (par défaut : code copié, statiques collectés, migrations puis gunicorn)
+- `Dockerfile` : cible `dev` (utilisée par docker compose) et cible `prod` (par défaut, construite par Coolify : `curl` installé, code copié, statiques collectés, migrations puis gunicorn)
 - `apps/core/` : routes techniques, dont `/api/health/`, `OwnedModelViewSet` dans `viewsets.py`, les outils des sérialiseurs imbriqués dans `nested.py`, et la pagination dans `pagination.py`
 - `apps/users/` : modèle `User` personnalisé, identifié par son e-mail (`AUTH_USER_MODEL = "users.User"`), et routes d'authentification sous `/api/auth/`
 - `apps/workouts/` : catalogue d'exercices, templates, séances et séries ; les ViewSets sont enregistrés sur un `SimpleRouter` dans `urls.py`, inclus sous `/api/`
 - `apps/<app>/tests/` : tests de chaque application, fichiers `test_*.py`
-- `docs/` : notes techniques
+- `docs/` : notes techniques ; `git-et-github.md` (branches, pull requests, réglages du dépôt) et `deploiement.md` (environnements, Coolify, variables, promotion, retour arrière)
 
 ## Conventions
 
@@ -73,7 +83,8 @@ uv run python -m pre_commit run --all-files   # pas `pre-commit` : le lanceur .e
 - Un sérialiseur par forme de réponse : une lecture qui n'a pas la forme d'un sérialiseur d'écriture a son propre sérialiseur en lecture seule (`ExerciseHistorySerializer`, `ExerciseHistorySetSerializer`) plutôt que de réutiliser celui d'écriture.
 - Une action qui écrit plusieurs objets garde seulement le HTTP (récupérer l'objet, appeler, sérialiser, répondre) ; la création est dans des fonctions à part, comme `create_workout_from_template` et `empty_sets` pour `start`.
 - Aucun secret dans le code : tout réglage sensible ou propre à un environnement est lu avec django-environ dans `config/settings.py`, et documenté dans `.env.example`.
-- `DEBUG` vaut `False` et `HTTPS` vaut `True` par défaut. `SECRET_KEY` et `DATABASE_URL` n'ont pas de valeur de repli. `HTTPS=False` en développement et en CI, sinon chaque requête HTTP est redirigée.
+- `DEBUG` vaut `False` et `HTTPS` vaut `True` par défaut. `SECRET_KEY` et `DATABASE_URL` n'ont pas de valeur de repli. `HTTPS=False` en développement et en CI, sinon chaque requête HTTP est redirigée. `HSTS_SECONDS` vaut 3600 par défaut, `ENVIRONMENT` vaut `local` (affiché dans l'en-tête de l'admin).
+- Une migration doit rester compatible avec le code de la version précédente : au déploiement, le nouveau conteneur migre la base pendant que l'ancien répond encore. Renommer ou supprimer une colonne se fait en deux déploiements.
 - ruff : lignes de 100 caractères, règles `E`, `F`, `I`, `UP`, `B`, `DJ`. Les migrations sont exclues.
 - Le mot de passe de la base ne contient que des lettres et des chiffres, sinon `DATABASE_URL` est mal découpée.
 
@@ -82,6 +93,8 @@ uv run python -m pre_commit run --all-files   # pas `pre-commit` : le lanceur .e
 - `main` est stable : jamais de commit direct. Branches `feat/`, `fix/`, `chore/`, `docs/`, fusionnées par pull request en squash.
 - Messages de commit courts, en français, à l'impératif, préfixés `feat:`, `fix:`, `chore:` ou `docs:`.
 - En squash, le titre de la pull request devient le message du commit sur `main` : il suit le même format.
+- Un seul commit par branche : GitHub préremplit alors le titre de la pull request avec ce message. Avec plusieurs commits, il prend le nom de la branche (d'où les titres `Feat/…` des PR #21 à #24).
+- `production` n'avance que par `git push origin main:production`, jamais par un commit direct ; elle est protégée contre la suppression et le force push.
 - Pas de ligne `Co-Authored-By` dans les commits.
 - Ne jamais pousser sur GitHub : c'est le développeur qui le fait.
 
@@ -89,7 +102,7 @@ Le détail est dans `docs/git-et-github.md`.
 
 ## État du projet
 
-Comptes, profil, séances avec corbeille, catalogue avec historique d'un exercice, templates et démarrage d'une séance depuis un template, avec les valeurs de la dernière fois, en place, listes paginées. Reste la mise en production.
+Comptes, profil, séances avec corbeille, catalogue avec historique d'un exercice, templates et démarrage d'une séance depuis un template, avec les valeurs de la dernière fois, en place, listes paginées. Le code est prêt pour le déploiement sur Coolify ; reste à configurer la branche `production`, le DNS, le staging et la production.
 
 En place, socle technique :
 
@@ -101,10 +114,12 @@ En place, socle technique :
 - profil : `GET /api/auth/me/` renvoie le compte connecté (`id`, `email`, `first_name`, `last_name`, `indice_charge`) ; `PATCH /api/auth/me/` modifie `first_name`, `last_name` et `indice_charge`, `id` et `email` sont en lecture seule
 - sérialiseurs dans `apps/users/serializers.py` : `UserSerializer` pour exposer un compte, `RegisterSerializer` pour l'inscription
 - ruff, pre-commit, pytest, avec des tests sur la route de santé, le CORS, le modèle `User`, la connexion, l'inscription et le profil
-- workflow de CI
+- workflow de CI : `Lint`, `Tests`, et `Image`, qui construit l'image de prod et y lance `check --deploy` avec des valeurs factices (seul `W021` doit apparaître)
 - CORS pour le front Vue
-- image de production : gunicorn, fichiers statiques servis par whitenoise, logs sur la console
-- réglages HTTPS activés par la variable `HTTPS` : redirection, HSTS d'une heure, cookies sécurisés, confiance dans l'en-tête `X-Forwarded-Proto` du proxy ; `/api/health/` reste accessible en HTTP
+- image de production : gunicorn, fichiers statiques servis par whitenoise, logs sur la console, `curl` pour le contrôle de santé de Coolify ; gunicorn lit son nombre de processus dans `WEB_CONCURRENCY`
+- réglages HTTPS activés par la variable `HTTPS` : redirection, HSTS (durée lue dans `HSTS_SECONDS`, 1 heure par défaut), cookies sécurisés, confiance dans l'en-tête `X-Forwarded-Proto` du proxy ; `/api/health/` reste accessible en HTTP
+- `ENVIRONMENT` (`local`, `staging`, `production`) affiché dans l'en-tête et le titre de l'admin (`config/urls.py`)
+- déploiement décrit dans `docs/deploiement.md` : staging depuis `main`, production depuis `production`, une base PostgreSQL par environnement, `localhost` dans `ALLOWED_HOSTS` pour le contrôle de santé
 - pagination : `StandardPagination` (`apps/core/pagination.py`), réglée par défaut dans `REST_FRAMEWORK` ; pages de 20 éléments, `?page_size=` jusqu'à 100 ; réponse `{count, next, previous, results}`
 
 En place, application `workouts` :
@@ -125,8 +140,12 @@ En place, application `workouts` :
 
 Pas encore fait :
 
-- hébergement : plateforme ou VPS, certificat HTTPS, variables de production
-- HSTS à passer à 1 an une fois HTTPS validé en production
+- ajouter `Image` aux vérifications obligatoires de `protection-main`, une fois la PR #25 fusionnée
+- créer la branche `production` et son ruleset `protection-production` (suppression et force push interdits)
+- DNS : enregistrements A `api` et `api-staging` vers l'IP du VPS
+- Coolify : GitHub App, projet `tanafit`, environnements `staging` et `production`, chacun avec sa base PostgreSQL et son application (variables dans `docs/deploiement.md`) ; sauvegardes quotidiennes de la base de production
+- catalogue (groupes musculaires, exercices) créé par une migration de données, pour qu'une base neuve l'ait dès le premier déploiement
+- HSTS à passer à 1 an (`HSTS_SECONDS=31536000` dans Coolify) une fois HTTPS validé en production
 
 ## Historique
 
@@ -301,3 +320,13 @@ Les pull requests fusionnées sur `main`, dans l'ordre.
 - Choix : correspondance par rang plutôt qu'une seule valeur par exercice, pour rester fidèle aux séries qui diffèrent (pyramide, répétitions qui baissent) ; valeurs copiées au démarrage, qui ne bougent plus ensuite.
 - Tests dans `test_template_start.py`. La suite compte 138 tests.
 - Problème rencontré : une première version renvoyait une seule série (la dernière de la dernière séance) sans exclure la corbeille ni les échauffements.
+
+### PR #25 : préparation du déploiement sur Coolify
+
+- `Dockerfile` : `curl` installé dans la cible `prod`, pour le contrôle de santé de Coolify, lancé dans le conteneur.
+- `config/settings.py` : `HSTS_SECONDS` (1 heure par défaut) remplace la durée HSTS écrite en dur ; `ENVIRONMENT` (`local` par défaut), affiché dans l'en-tête et le titre de l'admin par `config/urls.py`.
+- `.env.example` : `ENVIRONMENT`, `HSTS_SECONDS`, `WEB_CONCURRENCY`, et `localhost` à garder dans `ALLOWED_HOSTS` sur Coolify.
+- CI : job `Image`, qui construit la cible `prod` et y lance `check --deploy`.
+- `docs/deploiement.md` : environnements, branches `main` (staging) et `production`, configuration de Coolify, variables, règles, retour arrière. `docs/git-et-github.md` : job `Image`, promotion, ruleset de `production`.
+- Choix : promotion par une branche `production` qui n'avance qu'en avance rapide sur `main`, plutôt qu'une image construite par la CI ou un déploiement manuel ; un seul commit par branche, pour que GitHub préremplisse le titre de la pull request.
+- Problèmes rencontrés : les balises ```` ```dockerfile ```` d'un bloc de code copiées dans le `Dockerfile` ; `check --deploy` qui signalait aussi `W009` et `W020` avec une clé factice trop courte et `ALLOWED_HOSTS` vide.
