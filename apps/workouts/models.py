@@ -55,10 +55,10 @@ class TemplateExercise(models.Model):
 
 
 class Set(models.Model):
-    reps = models.IntegerField("reps")
-    weight = models.FloatField("weight")
+    reps = models.IntegerField("reps", null=True, blank=True)
+    weight = models.FloatField("weight", null=True, blank=True)
     is_warmup = models.BooleanField("is_warmup", default=True)
-    charge_index = models.IntegerField("charge_index")
+    charge_index = models.IntegerField("charge_index", null=True, blank=True)
     exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE)
     workout = models.ForeignKey(Workout, on_delete=models.CASCADE, related_name="sets")
     position = models.IntegerField("position", default=0)
