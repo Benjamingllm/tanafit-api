@@ -50,7 +50,8 @@ Un projet `tanafit` avec deux environnements, `staging` et `production`. Dans ch
 
 **Base de données**
 
-- PostgreSQL, image `postgres:17-alpine`, base initiale `tanafit` ;
+- PostgreSQL, image `postgres:18-alpine` (même version majeure qu'en local et en CI), base initiale `tanafit` ;
+- stockage persistant monté sur `/var/lib/postgresql` : depuis la version 18, l'image range ses données dans `/var/lib/postgresql/18/docker`. Avec l'ancien chemin `/var/lib/postgresql/data`, les données seraient hors du volume et perdues au redémarrage. Coolify met déjà le bon chemin, mais il se vérifie dans la section *Persistent storage* de la base ;
 - mot de passe en lettres et chiffres seulement, sinon `DATABASE_URL` est mal découpée ;
 - pas de port public ; l'application utilise l'URL **interne** donnée par Coolify ;
 - en production : sauvegardes quotidiennes, de préférence vers un stockage S3.
