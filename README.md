@@ -19,7 +19,7 @@ Ce qui est en place :
 | Langage | Python 3.13 |
 | Framework | Django 5.2 LTS, Django REST Framework |
 | Authentification | djangorestframework-simplejwt (JWT) |
-| Base de données | PostgreSQL 17, pilote psycopg 3 |
+| Base de données | PostgreSQL 18, pilote psycopg 3 |
 | Environnement | Docker et Docker Compose |
 | Production | gunicorn, whitenoise pour les fichiers statiques |
 | Dépendances | uv (`pyproject.toml` et `uv.lock`) |
@@ -309,6 +309,8 @@ Le code est monté dans le conteneur : le serveur redémarre tout seul quand un 
 Les migrations sont aussi appliquées automatiquement à chaque démarrage.
 
 `docker compose down -v` supprime le volume PostgreSQL : **toutes les données de la base sont effacées**.
+
+Depuis le passage à PostgreSQL 18, la base utilise le volume `postgres18_data`, monté sur `/var/lib/postgresql` (et non plus `/var/lib/postgresql/data`, comme le demande l'image de la version 18). Une installation qui date d'avant garde son ancien volume `tanafit-api_postgres_data`, devenu inutile : la version 18 ne peut pas relire les données de la 17. Une fois sûr de ne plus en avoir besoin, il se supprime avec `docker volume rm tanafit-api_postgres_data`.
 
 ### Dépendances
 

@@ -6,8 +6,8 @@ Backend de Tanafit, une application de suivi de musculation. L'API servira un fr
 
 - Python 3.13, Django 5.2 LTS, Django REST Framework
 - djangorestframework-simplejwt pour l'authentification par JWT
-- PostgreSQL 17, pilote psycopg 3
-- Docker Compose : services `web` (Django), `db` (PostgreSQL) et `adminer` (interface web de la base, sur http://localhost:8080)
+- PostgreSQL 18, pilote psycopg 3 ; même version majeure en local, en CI et sur Coolify (`postgres:18-alpine`)
+- Docker Compose : services `web` (Django), `db` (PostgreSQL, volume `postgres18_data` monté sur `/var/lib/postgresql`, le chemin attendu depuis la version 18) et `adminer` (interface web de la base, sur http://localhost:8080)
 - gunicorn et whitenoise pour l'image de production
 - uv pour les dépendances (`pyproject.toml`, `uv.lock`)
 - ruff (lint et formatage), pre-commit
@@ -140,10 +140,10 @@ En place, application `workouts` :
 
 Pas encore fait :
 
-- ajouter `Image` aux vérifications obligatoires de `protection-main`, une fois la PR #25 fusionnée
-- créer la branche `production` et son ruleset `protection-production` (suppression et force push interdits)
-- DNS : enregistrements A `api` et `api-staging` vers l'IP du VPS
-- Coolify : GitHub App, projet `tanafit`, environnements `staging` et `production`, chacun avec sa base PostgreSQL et son application (variables dans `docs/deploiement.md`) ; sauvegardes quotidiennes de la base de production
+- déjà fait côté configuration : `Image` dans les vérifications de `protection-main`, branche `production` et ruleset `protection-production`, enregistrement DNS `api-staging` (vérifié : il arrive sur le proxy de Coolify ; `api` reste à vérifier), GitHub App, projet `tanafit` avec ses environnements `staging` et `production`, base `tanafit-db-staging` en PostgreSQL 18
+- vérifier que `protection-production` refuse bien un force push (`git push --force origin main~1:production`)
+- Coolify staging : créer l'application (branche `main`), ses variables et son contrôle de santé, déployer, créer le superuser (variables dans `docs/deploiement.md`)
+- Coolify production : base PostgreSQL 18 et application (branche `production`) ; sauvegardes quotidiennes de la base
 - catalogue (groupes musculaires, exercices) créé par une migration de données, pour qu'une base neuve l'ait dès le premier déploiement
 - HSTS à passer à 1 an (`HSTS_SECONDS=31536000` dans Coolify) une fois HTTPS validé en production
 
@@ -330,3 +330,11 @@ Les pull requests fusionnées sur `main`, dans l'ordre.
 - `docs/deploiement.md` : environnements, branches `main` (staging) et `production`, configuration de Coolify, variables, règles, retour arrière. `docs/git-et-github.md` : job `Image`, promotion, ruleset de `production`.
 - Choix : promotion par une branche `production` qui n'avance qu'en avance rapide sur `main`, plutôt qu'une image construite par la CI ou un déploiement manuel ; un seul commit par branche, pour que GitHub préremplisse le titre de la pull request.
 - Problèmes rencontrés : les balises ```` ```dockerfile ```` d'un bloc de code copiées dans le `Dockerfile` ; `check --deploy` qui signalait aussi `W009` et `W020` avec une clé factice trop courte et `ALLOWED_HOSTS` vide.
+
+### PR #26 : passage à PostgreSQL 18
+
+- `docker-compose.yml` : image `postgres:18`, volume `postgres18_data` monté sur `/var/lib/postgresql`. Depuis la version 18, l'image range ses données dans `/var/lib/postgresql/18/docker` ; et un volume de la 17 ne peut pas être relu par la 18, d'où un nouveau nom. L'ancien volume `tanafit-api_postgres_data` est gardé, inutilisé.
+- CI : service `postgres:18`.
+- Coolify : bases en `postgres:18-alpine` ; Coolify monte déjà le stockage sur `/var/lib/postgresql`.
+- Choix : la même version majeure partout, pour que les tests vérifient la version qui tourne en staging et en production.
+- Problème rencontré : `psql` lancé par `docker compose exec` sans `-T` ouvre un afficheur (`(END)`), dont on sort avec `q`.
