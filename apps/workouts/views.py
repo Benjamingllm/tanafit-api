@@ -98,16 +98,42 @@ def create_workout_from_template(template, user):
 def empty_sets(workout, template):
     sets = []
     for template_exercise in template.exercises.all():
-        for _ in range(template_exercise.set_amount):
+        previous = previous_sets(workout.user, template_exercise.exercise)
+        for rank in range(template_exercise.set_amount):
+            before = previous[rank] if rank < len(previous) else None
             sets.append(
                 Set(
                     workout=workout,
                     exercise=template_exercise.exercise,
                     position=len(sets),
                     is_warmup=False,
+                    previous_reps=before.reps if before else None,
+                    previous_weight=before.weight if before else None,
+                    previous_charge_index=before.charge_index if before else None,
                 )
             )
     return sets
+
+
+def previous_sets(user, exercise):
+    last_workout = (
+        Workout.objects.filter(
+            user=user,
+            activate=True,
+            sets__exercise=exercise,
+            sets__reps__isnull=False,
+            sets__is_warmup=False,
+        )
+        .order_by("-date", "-id")
+        .first()
+    )
+    if last_workout is None:
+        return []
+    return list(
+        last_workout.sets.filter(exercise=exercise, reps__isnull=False, is_warmup=False).order_by(
+            "position", "id"
+        )
+    )
 
 
 class TemplateViewSet(OwnedModelViewSet):

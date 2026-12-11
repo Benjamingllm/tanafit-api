@@ -62,6 +62,9 @@ class Set(models.Model):
     exercise = models.ForeignKey(Exercise, on_delete=models.CASCADE)
     workout = models.ForeignKey(Workout, on_delete=models.CASCADE, related_name="sets")
     position = models.IntegerField("position", default=0)
+    previous_reps = models.IntegerField("previous_reps", null=True, blank=True)
+    previous_weight = models.FloatField("previous_weight", null=True, blank=True)
+    previous_charge_index = models.IntegerField("previous_charge_index", null=True, blank=True)
 
     class Meta:
         ordering = ["position"]
