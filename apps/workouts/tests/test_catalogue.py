@@ -1,4 +1,5 @@
 import pytest
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -98,3 +99,17 @@ def test_catalogue_refuses_update_and_deletion(client, alice, bench_press, metho
 
     assert response.status_code == 405
     assert Exercise.objects.filter(pk=bench_press.pk, name="Développé couché").exists()
+
+
+@pytest.mark.parametrize("length, valid", [(100, True), (101, False)])
+def test_catalogue_names_are_limited_to_100_characters(chest, length, valid):
+    exercise = Exercise(name="x" * length, muscle_group=chest)
+    group = MuscleGroup(name="x" * length)
+
+    for item in (group, exercise):
+        if valid:
+            item.full_clean()
+        else:
+            with pytest.raises(ValidationError) as error:
+                item.full_clean()
+            assert "name" in error.value.message_dict

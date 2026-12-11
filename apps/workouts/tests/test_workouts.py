@@ -391,3 +391,36 @@ def test_update_sets_follow_the_new_order(client, alice, bench_press):
 
     assert response.status_code == 200
     assert [s.pk for s in workout.sets.all()] == [second.pk, first.pk]
+
+
+def test_create_workout_accepts_name_of_100_characters(client, alice):
+    data = {"date": "2026-12-01T18:00:00Z", "name": "x" * 100, "sets": []}
+
+    response = client.post(
+        reverse("workout-list"), data=data, content_type="application/json", headers=auth(alice)
+    )
+
+    assert response.status_code == 201
+
+
+def test_create_workout_refuses_name_over_100_characters(client, alice):
+    data = {"date": "2026-12-01T18:00:00Z", "name": "x" * 101, "sets": []}
+
+    response = client.post(
+        reverse("workout-list"), data=data, content_type="application/json", headers=auth(alice)
+    )
+
+    assert response.status_code == 400
+    assert "name" in response.json()
+    assert not Workout.objects.exists()
+
+
+def test_update_refuses_name_over_100_characters(client, alice):
+    workout = create_workout(alice, name="Push")
+
+    response = patch_workout(client, alice, workout, {"name": "x" * 101})
+
+    assert response.status_code == 400
+    assert "name" in response.json()
+    workout.refresh_from_db()
+    assert workout.name == "Push"

@@ -6,14 +6,14 @@ from apps.users.models import User
 
 
 class MuscleGroup(models.Model):
-    name = models.CharField("name", default="MuscleGroup")
+    name = models.CharField("name", max_length=100, default="MuscleGroup")
 
     def __str__(self):
         return self.name
 
 
 class Exercise(models.Model):
-    name = models.CharField("name", default="exercise")
+    name = models.CharField("name", max_length=100, default="exercise")
     muscle_group = models.ForeignKey(MuscleGroup, on_delete=models.CASCADE)
 
     def __str__(self):
@@ -21,7 +21,7 @@ class Exercise(models.Model):
 
 
 class Template(models.Model):
-    name = models.CharField("name", default="template")
+    name = models.CharField("name", max_length=100, default="template")
     user = models.ForeignKey(User, on_delete=models.CASCADE)
 
     def __str__(self):
@@ -33,7 +33,7 @@ class Workout(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     template = models.ForeignKey(Template, null=True, blank=True, on_delete=models.SET_NULL)
     activate = models.BooleanField("activated", default=True)
-    name = models.CharField("name", default="workout")
+    name = models.CharField("name", max_length=100, default="workout")
 
     def __str__(self):
         return self.name

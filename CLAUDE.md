@@ -126,7 +126,7 @@ En place, socle technique :
 
 En place, application `workouts` :
 
-- modèles : `MuscleGroup`, `Exercise` (rattaché à un groupe musculaire), `Template` (propre à un compte), `TemplateExercise` (exercice prévu dans un template : nombre de séries, fourchette de répétitions), `Workout` (séance d'un compte, éventuellement tirée d'un template), `Set` (série d'une séance ; `reps`, `weight` et `charge_index` acceptent `NULL` : une série vide est prévue mais pas encore faite ; `previous_reps`, `previous_weight` et `previous_charge_index` gardent les valeurs de la dernière fois, en lecture seule dans `SetSerializer`) ; tous enregistrés dans l'admin
+- modèles : `MuscleGroup`, `Exercise` (rattaché à un groupe musculaire), `Template` (propre à un compte), `TemplateExercise` (exercice prévu dans un template : nombre de séries, fourchette de répétitions), `Workout` (séance d'un compte, éventuellement tirée d'un template), `Set` (série d'une séance ; `reps`, `weight` et `charge_index` acceptent `NULL` : une série vide est prévue mais pas encore faite ; `previous_reps`, `previous_weight` et `previous_charge_index` gardent les valeurs de la dernière fois, en lecture seule dans `SetSerializer`) ; tous enregistrés dans l'admin ; le champ `name` de `MuscleGroup`, `Exercise`, `Template` et `Workout` fait au plus 100 caractères (`max_length=100`), vérifié par DRF (réponse `400`) et par l'admin
 - séances : `/api/workouts/` et `/api/workouts/<id>/` (`WorkoutViewSet`), liste triée de la plus récente à la plus ancienne, séries chargées par `prefetch_related("sets__exercise")`
 - séries imbriquées dans `WorkoutSerializer` : créées avec la séance ; un `PATCH` avec `sets` remplace la liste (une série avec `id` est mise à jour, sans `id` elle est créée, absente elle est supprimée) ; `validate_sets` refuse l'`id` d'une série d'une autre séance ; l'ordre de la liste envoyée est gardé dans `Set.position` (lecture seule), et les séries sont renvoyées dans cet ordre
 - outils partagés des sérialiseurs imbriqués dans `apps/core/nested.py` : `require_fields`, `check_item_ids`, `with_positions`, `sync_items` ; un nouveau parent avec enfants s'écrit avec eux, sur le modèle de `WorkoutSerializer`
@@ -138,7 +138,7 @@ En place, application `workouts` :
 - exercices d'un template imbriqués dans `TemplateSerializer` (champ `exercises`, `TemplateExerciseSerializer`) : mêmes règles que les séries, ordre gardé dans `TemplateExercise.position` ; `set_amount`, `min_rep_amount` et `max_rep_amount` valent au moins 1, et le minimum ne dépasse pas le maximum quand les deux sont envoyés ; lignes chargées par `prefetch_related("exercises__exercise")`
 - démarrage d'une séance : action `start` sur `TemplateViewSet` (`POST /api/templates/<id>/start/`, réponse `201` avec `WorkoutSerializer`) ; `create_workout_from_template` crée dans une transaction la séance (nom du template, date de l'instant) et ses séries, construites par `empty_sets` (pour chaque ligne du template, `set_amount` séries vides, `is_warmup=False`, positions continues sur toute la séance) et enregistrées en une requête par `bulk_create` ; ces fonctions sont dans `apps/workouts/views.py`
 - valeurs de la dernière fois : `empty_sets` remplit `previous_reps`, `previous_weight` et `previous_charge_index` de chaque série vide, par rang, avec les séries renvoyées par `previous_sets(user, exercise)` ; celle-ci prend la séance active la plus récente du compte qui contient une série de travail remplie de l'exercice (trois conditions sur `sets__` dans le même `filter`), puis ses séries remplies de l'exercice hors échauffement, triées par `position` ; deux requêtes par exercice du template
-- tests sur les séances, leur suppression, la corbeille, le catalogue, l'historique d'un exercice, les templates, le démarrage d'une séance et ses valeurs de la dernière fois, le profil, la pagination et le tri des listes : la suite compte 138 tests
+- tests sur les séances, leur suppression, la corbeille, le catalogue, l'historique d'un exercice, les templates, le démarrage d'une séance et ses valeurs de la dernière fois, le profil, la pagination, le tri des listes et la longueur des noms : la suite compte 145 tests
 
 Pas encore fait :
 
@@ -147,7 +147,6 @@ Pas encore fait :
 - stockage S3 hors du VPS pour les sauvegardes de la base de production (reporté), puis un test de restauration dans une base jetable
 - vérifier que `protection-production` refuse bien un force push (`git push --force origin main~1:production`)
 - catalogue (groupes musculaires, exercices) créé par une migration de données, pour qu'une base neuve l'ait dès le premier déploiement
-- `max_length` sur les `CharField` `name` (`MuscleGroup`, `Exercise`, `Template`, `Workout`) : limite la longueur acceptée par l'API, et garde le code portable vers une autre base
 - `CORS_ALLOWED_ORIGINS` du staging et de la production à compléter quand le front aura ses adresses
 
 ## Historique
@@ -348,3 +347,10 @@ Les pull requests fusionnées sur `main`, dans l'ordre.
 - `docs/deploiement.md` : réglage des variables dans Coolify (runtime seulement), `CORS_ALLOWED_ORIGINS` absente en production sans front, sauvegardes, mot de passe du superuser et `changepassword`, test de persistance, section « Dépannage ».
 - Mise en place faite à la main, hors code : branche `production` et son ruleset, DNS `api` et `api-staging`, GitHub App de Coolify, projet `tanafit` avec ses deux environnements, bases PostgreSQL 18, applications, variables, contrôles de santé ; sur le staging, superuser, catalogue saisi dans l'admin et test de persistance réussi.
 - Problèmes rencontrés : `DATABASE_URL` laissée au texte d'exemple, qui faisait échouer le contrôle de santé avec des erreurs `fields.E120` trompeuses (moteur factice) ; mot de passe du superuser non enregistré, réinitialisé avec `changepassword`.
+
+### PR #33 : longueur des noms limitée
+
+- `max_length=100` sur le champ `name` de `MuscleGroup`, `Exercise`, `Template` et `Workout` (migration `0012`, colonnes en `varchar(100)`). Le `ModelSerializer` de DRF en déduit la validation : un nom plus long répond `400`, en création comme en `PATCH` ; l'admin le refuse aussi.
+- Jusqu'ici, PostgreSQL acceptait un `CharField` sans `max_length` (colonne sans limite) : l'API acceptait n'importe quelle longueur.
+- Tests dans `test_workouts.py`, `test_templates.py` et `test_catalogue.py` (`full_clean`). La suite compte 145 tests.
+- Premier changement mené avec le GitHub Project : issue #32, branche créée depuis l'issue, `Closes #32` dans la pull request.

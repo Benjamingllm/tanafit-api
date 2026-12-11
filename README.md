@@ -156,6 +156,7 @@ Exemple de création :
 ```
 
 - `template` (l'`id` d'un modèle d'entraînement) est facultatif.
+- `name` fait au plus 100 caractères ; au-delà, l'API répond `400`.
 - Pour chaque nouvelle série, les clés `exercise`, `reps`, `weight` et `charge_index` sont obligatoires. `reps`, `weight` et `charge_index` peuvent valoir `null` : la série est alors vide, prévue mais pas encore faite. En lecture, chaque série porte aussi `exercise_name`.
 - Les séries gardent l'ordre de la liste envoyée : la première reçoit `position` 0, la suivante 1, et ainsi de suite. Elles sont renvoyées dans cet ordre.
 - Les champs `activate`, `position`, `previous_reps`, `previous_weight` et `previous_charge_index` sont en lecture seule. Les trois derniers ne sont remplis que pour une séance démarrée depuis un template (voir plus bas).
@@ -240,6 +241,7 @@ Exemple de création :
 ```
 
 - `exercises` est facultatif : un template peut être créé sans exercices.
+- `name` fait au plus 100 caractères, comme celui d'une séance.
 - Pour chaque exercice, `exercise`, `set_amount`, `min_rep_amount` et `max_rep_amount` sont obligatoires, valent au moins 1, et `min_rep_amount` ne dépasse pas `max_rep_amount`. En lecture, chaque ligne porte aussi `id`, `exercise_name` et `position`.
 - L'ordre de la liste est gardé dans `position`, en lecture seule, comme pour les séries.
 - Avec `PATCH`, la liste `exercises` remplace celle du template, avec les mêmes règles que `sets` pour une séance : une ligne avec `id` est mise à jour, sans `id` elle est créée, absente elle est supprimée ; sans clé `exercises`, rien ne change.
