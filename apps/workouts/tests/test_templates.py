@@ -333,3 +333,27 @@ def test_template_list_queries_do_not_grow_with_templates(client, alice, bench_p
         add_line(Template.objects.create(name=name, user=alice), bench_press, position=0)
 
     assert count_list_queries() == with_one_template
+
+
+def test_create_template_accepts_name_of_100_characters(client, alice):
+    response = client.post(
+        reverse("template-list"),
+        data={"name": "x" * 100},
+        content_type="application/json",
+        headers=auth(alice),
+    )
+
+    assert response.status_code == 201
+
+
+def test_create_template_refuses_name_over_100_characters(client, alice):
+    response = client.post(
+        reverse("template-list"),
+        data={"name": "x" * 101},
+        content_type="application/json",
+        headers=auth(alice),
+    )
+
+    assert response.status_code == 400
+    assert "name" in response.json()
+    assert not Template.objects.exists()
