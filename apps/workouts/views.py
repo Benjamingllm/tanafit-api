@@ -1,5 +1,8 @@
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Prefetch
+from django.utils import timezone
+from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.viewsets import ReadOnlyModelViewSet
@@ -64,9 +67,13 @@ class ExerciseViewSet(ReadOnlyModelViewSet):
     @action(detail=True, methods=["GET"], serializer_class=ExerciseHistorySerializer)
     def history(self, request, pk=None):
         exercise = self.get_object()
-        exercise_sets = Set.objects.filter(exercise=exercise).order_by("position", "id")
+        exercise_sets = Set.objects.filter(exercise=exercise, reps__isnull=False).order_by(
+            "position", "id"
+        )
         workouts = (
-            Workout.objects.filter(user=request.user, activate=True, sets__exercise=exercise)
+            Workout.objects.filter(
+                user=request.user, activate=True, sets__exercise=exercise, sets__reps__isnull=False
+            )
             .distinct()
             .prefetch_related(Prefetch("sets", queryset=exercise_sets))
             .order_by("-date", "-id")
@@ -76,6 +83,33 @@ class ExerciseViewSet(ReadOnlyModelViewSet):
         return self.get_paginated_response(serializer.data)
 
 
+def create_workout_from_template(template, user):
+    with transaction.atomic():
+        workout = Workout.objects.create(
+            user=user,
+            template=template,
+            name=template.name,
+            date=timezone.now(),
+        )
+        Set.objects.bulk_create(empty_sets(workout, template))
+    return workout
+
+
+def empty_sets(workout, template):
+    sets = []
+    for template_exercise in template.exercises.all():
+        for _ in range(template_exercise.set_amount):
+            sets.append(
+                Set(
+                    workout=workout,
+                    exercise=template_exercise.exercise,
+                    position=len(sets),
+                    is_warmup=False,
+                )
+            )
+    return sets
+
+
 class TemplateViewSet(OwnedModelViewSet):
     queryset = Template.objects.all()
     serializer_class = TemplateSerializer
@@ -83,3 +117,9 @@ class TemplateViewSet(OwnedModelViewSet):
 
     def get_queryset(self):
         return super().get_queryset().prefetch_related("exercises__exercise").order_by("name", "id")
+
+    @action(detail=True, methods=["POST"], serializer_class=WorkoutSerializer)
+    def start(self, request, pk=None):
+        workout = create_workout_from_template(self.get_object(), request.user)
+        serializer = self.get_serializer(workout)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)

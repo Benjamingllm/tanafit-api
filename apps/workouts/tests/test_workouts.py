@@ -160,6 +160,19 @@ def test_create_workout_belongs_to_connected_user(client, alice, bench_press):
     assert workout.sets.count() == 1
 
 
+def test_create_accepts_empty_set(client, alice, bench_press):
+    empty_set = {"reps": None, "weight": None, "charge_index": None, "exercise": bench_press.pk}
+    data = {"date": "2026-12-01T18:00:00Z", "name": "Push", "sets": [empty_set]}
+
+    response = client.post(
+        reverse("workout-list"), data=data, content_type="application/json", headers=auth(alice)
+    )
+
+    assert response.status_code == 201
+    [created] = response.json()["sets"]
+    assert (created["reps"], created["weight"], created["charge_index"]) == (None, None, None)
+
+
 def test_create_refuses_set_with_id(client, alice, bench_press):
     existing = create_set(create_workout(alice), bench_press)
     new_set = {"reps": 10, "weight": 40.0, "charge_index": 1, "exercise": bench_press.pk}

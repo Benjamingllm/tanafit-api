@@ -63,6 +63,12 @@ def add_set(workout, exercise, position, reps=8, weight=80.0):
     )
 
 
+def add_empty_set(workout, exercise, position):
+    return Set.objects.create(
+        workout=workout, exercise=exercise, position=position, is_warmup=False
+    )
+
+
 def get_history(client, user, exercise_pk):
     return client.get(reverse("exercise-history", args=[exercise_pk]), headers=auth(user))
 
@@ -153,6 +159,29 @@ def test_history_ignores_other_user_workouts(client, alice, bob, bench_press):
 
 def test_history_ignores_deleted_workouts(client, alice, bench_press):
     add_set(create_workout(alice, activate=False), bench_press, position=0)
+
+    response = get_history(client, alice, bench_press.pk)
+
+    assert response.json()["results"] == []
+
+
+def test_history_ignores_empty_sets(client, alice, bench_press):
+    workout = create_workout(alice)
+    filled = add_set(workout, bench_press, position=0)
+    add_empty_set(workout, bench_press, position=1)
+
+    response = get_history(client, alice, bench_press.pk)
+
+    [entry] = response.json()["results"]
+    assert [set_data["id"] for set_data in entry["sets"]] == [filled.pk]
+
+
+def test_history_skips_workout_with_only_empty_sets_of_the_exercise(
+    client, alice, bench_press, fly
+):
+    workout = create_workout(alice)
+    add_empty_set(workout, bench_press, position=0)
+    add_set(workout, fly, position=1)
 
     response = get_history(client, alice, bench_press.pk)
 
