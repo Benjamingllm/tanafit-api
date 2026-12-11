@@ -156,7 +156,7 @@ Exemple de création :
 - `template` (l'`id` d'un modèle d'entraînement) est facultatif.
 - Pour chaque nouvelle série, les clés `exercise`, `reps`, `weight` et `charge_index` sont obligatoires. `reps`, `weight` et `charge_index` peuvent valoir `null` : la série est alors vide, prévue mais pas encore faite. En lecture, chaque série porte aussi `exercise_name`.
 - Les séries gardent l'ordre de la liste envoyée : la première reçoit `position` 0, la suivante 1, et ainsi de suite. Elles sont renvoyées dans cet ordre.
-- Les champs `activate` et `position` sont en lecture seule.
+- Les champs `activate`, `position`, `previous_reps`, `previous_weight` et `previous_charge_index` sont en lecture seule. Les trois derniers ne sont remplis que pour une séance démarrée depuis un template (voir plus bas).
 
 Modification des séries avec `PATCH` : la liste `sets` envoyée remplace celle de la séance.
 
@@ -248,9 +248,19 @@ Démarrer une séance avec `POST /api/templates/<id>/start/` (sans corps) :
 
 - crée une séance du compte connecté, nommée comme le template, rattachée à lui et datée de l'instant du démarrage ;
 - y ajoute, pour chaque exercice du template et dans son ordre, `set_amount` séries vides : `reps`, `weight` et `charge_index` à `null`, `is_warmup` à `false` ;
+- remplit `previous_reps`, `previous_weight` et `previous_charge_index` de chaque série vide avec les valeurs de la dernière fois, pour que le front les affiche en grisé ;
 - renvoie la séance au même format que `GET /api/workouts/<id>/`.
 
 Le front remplit ensuite les séries au fil de l'entraînement avec `PATCH /api/workouts/<id>/`. Le template d'un autre compte répond `404`.
+
+Les valeurs de la dernière fois se calculent par exercice :
+
+- la dernière fois, c'est la séance la plus récente du compte, hors corbeille, qui contient au moins une série remplie de l'exercice, hors échauffement ;
+- on en garde les séries remplies de l'exercice, sans les échauffements, dans leur ordre ;
+- la correspondance se fait par rang : la première série vide reçoit les valeurs de la première série de la dernière fois, la deuxième celles de la deuxième, et ainsi de suite ;
+- s'il y avait moins de séries la dernière fois, ou si l'exercice n'a jamais été fait, les séries en trop gardent ces trois champs à `null`.
+
+Ces valeurs sont copiées au démarrage et ne changent plus ensuite.
 
 ### Modèle de données
 
@@ -263,7 +273,7 @@ L'application `workouts` définit :
 | `Template` | modèle d'entraînement, propre à un compte |
 | `TemplateExercise` | exercice prévu dans un modèle : nombre de séries, fourchette de répétitions, position |
 | `Workout` | séance d'un compte, à une date, éventuellement tirée d'un modèle |
-| `Set` | série d'une séance : exercice, répétitions, charge, indice de charge (vides tant que la série n'est pas faite), échauffement ou non, position |
+| `Set` | série d'une séance : exercice, répétitions, charge, indice de charge (vides tant que la série n'est pas faite), échauffement ou non, position, valeurs de la dernière fois (`previous_*`) |
 
 Chaque compte choisit aussi son indice de charge (`indice_charge` sur `User`) : `RIR` par défaut, ou `RPE`.
 

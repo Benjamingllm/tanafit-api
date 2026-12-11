@@ -89,7 +89,7 @@ Le détail est dans `docs/git-et-github.md`.
 
 ## État du projet
 
-Comptes, profil, séances avec corbeille, catalogue avec historique d'un exercice, templates et démarrage d'une séance depuis un template en place, listes paginées. Restent les valeurs de la dernière séance en grisé et la mise en production.
+Comptes, profil, séances avec corbeille, catalogue avec historique d'un exercice, templates et démarrage d'une séance depuis un template, avec les valeurs de la dernière fois, en place, listes paginées. Reste la mise en production.
 
 En place, socle technique :
 
@@ -109,7 +109,7 @@ En place, socle technique :
 
 En place, application `workouts` :
 
-- modèles : `MuscleGroup`, `Exercise` (rattaché à un groupe musculaire), `Template` (propre à un compte), `TemplateExercise` (exercice prévu dans un template : nombre de séries, fourchette de répétitions), `Workout` (séance d'un compte, éventuellement tirée d'un template), `Set` (série d'une séance ; `reps`, `weight` et `charge_index` acceptent `NULL` : une série vide est prévue mais pas encore faite) ; tous enregistrés dans l'admin
+- modèles : `MuscleGroup`, `Exercise` (rattaché à un groupe musculaire), `Template` (propre à un compte), `TemplateExercise` (exercice prévu dans un template : nombre de séries, fourchette de répétitions), `Workout` (séance d'un compte, éventuellement tirée d'un template), `Set` (série d'une séance ; `reps`, `weight` et `charge_index` acceptent `NULL` : une série vide est prévue mais pas encore faite ; `previous_reps`, `previous_weight` et `previous_charge_index` gardent les valeurs de la dernière fois, en lecture seule dans `SetSerializer`) ; tous enregistrés dans l'admin
 - séances : `/api/workouts/` et `/api/workouts/<id>/` (`WorkoutViewSet`), liste triée de la plus récente à la plus ancienne, séries chargées par `prefetch_related("sets__exercise")`
 - séries imbriquées dans `WorkoutSerializer` : créées avec la séance ; un `PATCH` avec `sets` remplace la liste (une série avec `id` est mise à jour, sans `id` elle est créée, absente elle est supprimée) ; `validate_sets` refuse l'`id` d'une série d'une autre séance ; l'ordre de la liste envoyée est gardé dans `Set.position` (lecture seule), et les séries sont renvoyées dans cet ordre
 - outils partagés des sérialiseurs imbriqués dans `apps/core/nested.py` : `require_fields`, `check_item_ids`, `with_positions`, `sync_items` ; un nouveau parent avec enfants s'écrit avec eux, sur le modèle de `WorkoutSerializer`
@@ -119,12 +119,12 @@ En place, application `workouts` :
 - historique d'un exercice : action `history` sur `ExerciseViewSet` (`GET /api/exercises/<id>/history/`), liste paginée des séances actives du compte où l'exercice apparaît, de la plus récente à la plus ancienne ; `.distinct()` pour qu'une séance n'apparaisse qu'une fois, et `Prefetch("sets", queryset=...)` pour ne garder que les séries de l'exercice, triées par `position` ; les séries vides sont ignorées (`sets__reps__isnull=False` dans le même `filter` que `sets__exercise`, et `reps__isnull=False` dans le `Prefetch`) ; réponse décrite par `ExerciseHistorySerializer` (séance : `id`, `date`, `name`, `sets`) et `ExerciseHistorySetSerializer`
 - templates : `/api/templates/` et `/api/templates/<id>/` (`TemplateViewSet`) ; une séance ne peut être rattachée qu'à un template de son compte (`validate_template`) ; supprimer un template garde ses séances (`Workout.template` en `SET_NULL`)
 - exercices d'un template imbriqués dans `TemplateSerializer` (champ `exercises`, `TemplateExerciseSerializer`) : mêmes règles que les séries, ordre gardé dans `TemplateExercise.position` ; `set_amount`, `min_rep_amount` et `max_rep_amount` valent au moins 1, et le minimum ne dépasse pas le maximum quand les deux sont envoyés ; lignes chargées par `prefetch_related("exercises__exercise")`
-- démarrage d'une séance : action `start` sur `TemplateViewSet` (`POST /api/templates/<id>/start/`, réponse `201` avec `WorkoutSerializer`) ; `create_workout_from_template` crée dans une transaction la séance (nom du template, date de l'instant) et ses séries, construites par `empty_sets` (pour chaque ligne du template, `set_amount` séries vides, `is_warmup=False`, positions continues sur toute la séance) et enregistrées en une requête par `bulk_create` ; ces deux fonctions sont dans `apps/workouts/views.py`
-- tests sur les séances, leur suppression, la corbeille, le catalogue, l'historique d'un exercice, les templates, le démarrage d'une séance, le profil, la pagination et le tri des listes : la suite compte 130 tests
+- démarrage d'une séance : action `start` sur `TemplateViewSet` (`POST /api/templates/<id>/start/`, réponse `201` avec `WorkoutSerializer`) ; `create_workout_from_template` crée dans une transaction la séance (nom du template, date de l'instant) et ses séries, construites par `empty_sets` (pour chaque ligne du template, `set_amount` séries vides, `is_warmup=False`, positions continues sur toute la séance) et enregistrées en une requête par `bulk_create` ; ces fonctions sont dans `apps/workouts/views.py`
+- valeurs de la dernière fois : `empty_sets` remplit `previous_reps`, `previous_weight` et `previous_charge_index` de chaque série vide, par rang, avec les séries renvoyées par `previous_sets(user, exercise)` ; celle-ci prend la séance active la plus récente du compte qui contient une série de travail remplie de l'exercice (trois conditions sur `sets__` dans le même `filter`), puis ses séries remplies de l'exercice hors échauffement, triées par `position` ; deux requêtes par exercice du template
+- tests sur les séances, leur suppression, la corbeille, le catalogue, l'historique d'un exercice, les templates, le démarrage d'une séance et ses valeurs de la dernière fois, le profil, la pagination et le tri des listes : la suite compte 138 tests
 
 Pas encore fait :
 
-- valeurs de la dernière séance en grisé : au démarrage depuis un template, chaque série vide reçoit les valeurs de la série correspondante de la dernière séance du compte sur cet exercice, dans des champs en lecture seule (`previous_reps`, `previous_weight`, `previous_charge_index`), à remplir dans `empty_sets`
 - hébergement : plateforme ou VPS, certificat HTTPS, variables de production
 - HSTS à passer à 1 an une fois HTTPS validé en production
 
@@ -293,3 +293,11 @@ Les pull requests fusionnées sur `main`, dans l'ordre.
 - Historique d'un exercice : les séries vides sont ignorées, et une séance qui n'a que des séries vides de l'exercice n'apparaît pas.
 - Tests dans `test_template_start.py`, plus deux tests dans `test_exercise_history.py` et un dans `test_workouts.py`. La suite compte 130 tests.
 - Problèmes rencontrés : `date` oublié à la création de la séance (`IntegrityError`, `Workout.date` n'a pas de valeur par défaut) ; `position=i` qui repartait de 0 à chaque exercice ; dans l'historique, `workout__sets__reps__isnull` (aller-retour par la séance) au lieu de `reps__isnull` sur la série, et le filtre des séries vides à mettre aussi dans le `Prefetch`.
+
+### PR #24 : valeurs de la dernière fois
+
+- `Set` : champs `previous_reps`, `previous_weight` et `previous_charge_index`, vides par défaut (migration `0011`), en lecture seule dans `SetSerializer`.
+- `previous_sets(user, exercise)` : séries de travail remplies de la dernière séance active du compte sur l'exercice, dans l'ordre, ou liste vide. `empty_sets` les copie par rang dans les séries vides d'une séance démarrée ; les séries en trop restent à `NULL`.
+- Choix : correspondance par rang plutôt qu'une seule valeur par exercice, pour rester fidèle aux séries qui diffèrent (pyramide, répétitions qui baissent) ; valeurs copiées au démarrage, qui ne bougent plus ensuite.
+- Tests dans `test_template_start.py`. La suite compte 138 tests.
+- Problème rencontré : une première version renvoyait une seule série (la dernière de la dernière séance) sans exclure la corbeille ni les échauffements.

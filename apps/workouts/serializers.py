@@ -25,7 +25,14 @@ class SetSerializer(serializers.ModelSerializer):
     class Meta:
         model = Set
         fields = "__all__"
-        read_only_fields = ["workout", "exercise_name", "position"]
+        read_only_fields = [
+            "workout",
+            "exercise_name",
+            "position",
+            "previous_reps",
+            "previous_weight",
+            "previous_charge_index",
+        ]
 
     def validate(self, attrs):
         if "id" not in attrs:
